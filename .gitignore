@@ -1,0 +1,40 @@
+# Python artifacts
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+dist/
+build/
+.venv/
+.pytest_cache/
+.ruff_cache/
+.mypy_cache/
+
+# Local compiled aeronautical databases, raw government archives & DEM tiles
+/cache/
+/data/
+!src/openflightnav/data/
+!src/openflightnav/data/*.txt
+*.sqlite
+*.sqlite3
+*.sqlite-journal
+*.sqlite-wal
+*.sqlite-shm
+*.gpkg
+*.hgt
+*.tif
+*.tiff
+*.zip
+
+# Strictly forbid proprietary avionics database files in this repository
+*.duc
+*.dup
+*.bin
+*.taw
+*.jepp
+
+# OS / editor artifacts
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/

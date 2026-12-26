@@ -1,0 +1,91 @@
+name: Automated AIRAC Cycle Build & Validation
+
+on:
+  # Check every Thursday at 14:00 UTC (FAA AIRAC cycles become effective every 4th Thursday)
+  schedule:
+    - cron: "0 14 * * 4"
+  workflow_dispatch:
+    inputs:
+      airac_cycle:
+        description: "Optional 4-digit AIRAC cycle ID (e.g. 2613). Blank = current UTC cycle."
+        required: false
+        default: ""
+      publish_release:
+        description: "Publish precompiled public-domain FAA database to versioned GitHub Release (airac-<CYCLE>)"
+        required: false
+        type: boolean
+        default: false
+
+permissions:
+  contents: write
+
+jobs:
+  airac-compile-and-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install OpenFlightNav
+        run: pip install -e ".[ml]"
+      - name: Resolve target AIRAC cycle
+        id: airac
+        run: |
+          if [ -n "${{ inputs.airac_cycle }}" ]; then
+            CYCLE="${{ inputs.airac_cycle }}"
+          else
+            CYCLE=$(python -c "import datetime, openflightnav; print(openflightnav.cycle_for_date(datetime.datetime.now(datetime.timezone.utc)).cycle_id)")
+          fi
+          echo "cycle=${CYCLE}" >> "$GITHUB_OUTPUT"
+          ofn airac --cycle "${CYCLE}"
+      - name: Fetch official FAA public archives (atomic .part download)
+        run: |
+          mkdir -p cache/raw cache/out
+          ofn fetch --cycle "${{ steps.airac.outputs.cycle }}" --cache-dir cache/raw
+      - name: Compile and pre-validate deterministic SQLite database (atomic swap)
+        run: |
+          CYCLE="${{ steps.airac.outputs.cycle }}"
+          ofn compile \
+            --cycle "${CYCLE}" \
+            --nasr "cache/raw/${CYCLE}_nasr_csv.zip" \
+            --cifp "cache/raw/${CYCLE}_cifp.zip" \
+            --airspace-shp "cache/raw/${CYCLE}_airspace_shp.zip" \
+            --dof "cache/raw/${CYCLE}_dof_current.zip" \
+            --write-manifest \
+            --output "cache/out/openflightnav_${CYCLE}.sqlite" | tee "cache/out/build_report_${CYCLE}.json"
+      - name: Run independent post-compile validation and compress artifact
+        run: |
+          CYCLE="${{ steps.airac.outputs.cycle }}"
+          ofn validate "cache/out/openflightnav_${CYCLE}.sqlite" | tee "cache/out/validation_${CYCLE}.json"
+          gzip -6 -k -f "cache/out/openflightnav_${CYCLE}.sqlite"
+          (cd cache/out && sha256sum "openflightnav_${CYCLE}.sqlite.gz" > "openflightnav_${CYCLE}.sqlite.gz.sha256")
+      - name: Upload build & validation manifests (artifact retention 14d)
+        uses: actions/upload-artifact@v4
+        with:
+          name: openflightnav-airac-${{ steps.airac.outputs.cycle }}-manifests
+          path: |
+            cache/raw/*_manifest.json
+            cache/out/build_report_*.json
+            cache/out/validation_*.json
+            cache/out/*.sha256
+            cache/out/*.manifest.json
+          retention-days: 14
+      - name: Publish versioned precompiled FAA AIRAC release (never overwrites prior cycles)
+        if: ${{ inputs.publish_release == true }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          CYCLE="${{ steps.airac.outputs.cycle }}"
+          TAG="airac-${CYCLE}"
+          if gh release view "${TAG}" >/dev/null 2>&1; then
+            echo "Release ${TAG} already exists; refusing to overwrite historical snapshot."
+            exit 0
+          fi
+          gh release create "${TAG}" \
+            "cache/out/openflightnav_${CYCLE}.sqlite.gz" \
+            "cache/out/openflightnav_${CYCLE}.sqlite.gz.sha256" \
+            "cache/out/openflightnav_${CYCLE}.manifest.json" \
+            "cache/out/validation_${CYCLE}.json" \
+            --title "FAA AIRAC ${CYCLE} Precompiled Public-Domain Database" \
+            --notes "Automated OpenFlightNav compilation of U.S. Government public-domain FAA AIRAC ${CYCLE} archives (17 U.S.C. § 105) + IAGA IGRF-14. OpenFlightNav processes publicly available aeronautical data. It is not FAA-certified or approved as a primary IFR navigation database. Users and integrating applications are responsible for determining its suitability for their intended use."

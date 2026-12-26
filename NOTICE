@@ -1,0 +1,26 @@
+OpenFlightNav
+Copyright 2026 OpenFlightNav Contributors
+
+This product is licensed under the Apache License, Version 2.0.
+
+SCOPE NOTICE:
+OpenFlightNav processes publicly available aeronautical data. It is not
+FAA-certified or approved as a primary IFR navigation database. Users and
+integrating applications are responsible for determining its suitability for
+their intended use.
+
+THIRD-PARTY DATA & SCIENTIFIC MODEL ATTRIBUTIONS:
+
+1. IAGA International Geomagnetic Reference Field (IGRF-14)
+   Bundled file: src/openflightnav/data/igrf14coeffs.txt
+   Source: International Association of Geomagnetism and Aeronomy (IAGA),
+   Working Group V-MOD, distributed via NOAA National Centers for Environmental
+   Information (NCEI), https://www.ngdc.noaa.gov/IAGA/vmod/igrf.html.
+   Used under open international scientific publication terms with attribution.
+
+2. U.S. Federal Aviation Administration (FAA) Aeronautical Data
+   Supported ingestion inputs (not bundled in the software package):
+   FAA NASR 28-Day Subscription, FAA CIFP (ARINC 424-18), FAA Class Airspace
+   Shapefiles, FAA ADDS Boundary/SUA layers, and FAA Digital Obstacle File (DOF).
+   Works of the United States Government are in the public domain in the
+   United States pursuant to 17 U.S.C. § 105.

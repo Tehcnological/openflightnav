@@ -1,0 +1,72 @@
+[build-system]
+requires = ["setuptools>=77.0", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "openflightnav"
+version = "0.1.0"
+description = "Open-source Python SDK and deterministic SQLite compiler for FAA public aeronautical data (NASR, CIFP, Airspace, DOF, IGRF-14)."
+readme = "README.md"
+requires-python = ">=3.10"
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
+authors = [
+    { name = "OpenFlightNav Contributors" },
+]
+keywords = [
+    "aviation",
+    "aeronautical",
+    "faa",
+    "nasr",
+    "cifp",
+    "arinc424",
+    "airac",
+    "igrf",
+    "sqlite",
+    "spatial",
+    "research",
+]
+classifiers = [
+    "Development Status :: 3 - Alpha",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Topic :: Scientific/Engineering :: GIS",
+]
+dependencies = []
+
+[project.optional-dependencies]
+ml = ["numpy>=1.24"]
+dev = [
+    "numpy>=1.24",
+    "pytest>=8.0",
+    "ruff>=0.6",
+    "psutil>=5.9",
+]
+
+[project.scripts]
+ofn = "openflightnav.cli:main"
+
+[project.urls]
+Repository = "https://github.com/Tehcnological/openflightnav"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.setuptools.package-data]
+openflightnav = ["data/*.txt", "py.typed"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-q"
+
+[tool.ruff]
+line-length = 100
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "W", "UP", "B"]
+ignore = ["E501"]

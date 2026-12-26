@@ -1,0 +1,107 @@
+{
+  "environment": {
+    "python": "3.11.9",
+    "platform": "Windows-10-10.0.26300-SP0",
+    "cpu_count": 16
+  },
+  "build_report": {
+    "airac_cycle": "2601",
+    "output_path": "cache\\out\\openflightnav_2601.sqlite",
+    "sha256": "f05c02ceb505438b888e8e2e66046f36afbee32ffdbf0e8f2ed3e33588bb6321",
+    "crc32_hex": "0x95502a72",
+    "size_bytes": 459898880,
+    "total_rows": 1148961,
+    "table_counts": {
+      "airports": 19667,
+      "runways": 23516,
+      "runway_ends": 40463,
+      "frequencies": 43945,
+      "airport_remarks": 90490,
+      "navaids": 2496,
+      "waypoints": 69892,
+      "airways": 19194,
+      "procedure_legs": 201795,
+      "fas_blocks": 4892,
+      "cifp_airspace_volumes": 1521,
+      "shapefile_airspace_volumes": 5608,
+      "obstacles": 625378,
+      "magnetic_model": 104,
+      "airspace_volumes_total": 7129
+    },
+    "timings_sec": {
+      "ingest_nasr": 2.9537,
+      "ingest_cifp": 4.7585,
+      "ingest_airspace_shp": 33.3142,
+      "ingest_dof": 7.5417,
+      "ingest_igrf14": 0.0139,
+      "cross_validate": 0.0832,
+      "build_indexes_and_rtrees": 5.4184,
+      "validate": 2.1964,
+      "total": 57.7001
+    },
+    "anomaly_count": 0,
+    "provenance_sources": [
+      "FAA_CIFP_2601",
+      "FAA_DOF_2601",
+      "FAA_NASR_2601",
+      "FAA_NASR_SHP_2601",
+      "IAGA_IGRF14"
+    ]
+  },
+  "deterministic_sha256_verified": true,
+  "storage": {
+    "sqlite_bytes": 459898880,
+    "sqlite_mb": 438.59,
+    "zlib6_bytes": 133626503,
+    "zlib6_mb": 127.44,
+    "compression_ratio": 3.44,
+    "zlib6_time_sec": 22.4736,
+    "rss_delta_mb": 47.43,
+    "rss_after_mb": 84.47
+  },
+  "validation": {
+    "passed": true,
+    "checks_passed": 24,
+    "checks_failed": 0,
+    "warnings": [],
+    "time_sec": 2.2057
+  },
+  "query_latency_ms": {
+    "nearby_airports_25nm": {
+      "n": 50,
+      "median_ms": 1.708,
+      "p95_ms": 2.463,
+      "max_ms": 3.912
+    },
+    "nearby_runway_ends_10nm": {
+      "n": 50,
+      "median_ms": 0.782,
+      "p95_ms": 1.069,
+      "max_ms": 1.172
+    },
+    "airspace_at_point": {
+      "n": 50,
+      "median_ms": 5.61,
+      "p95_ms": 16.581,
+      "max_ms": 17.668
+    },
+    "nearby_obstacles_5nm": {
+      "n": 50,
+      "median_ms": 3.253,
+      "p95_ms": 4.194,
+      "max_ms": 5.586
+    },
+    "igrf14_evaluate": {
+      "n": 50,
+      "median_ms": 0.374,
+      "p95_ms": 0.618,
+      "max_ms": 0.652
+    },
+    "sightline_context_and_graph": {
+      "n": 50,
+      "median_ms": 19.694,
+      "p95_ms": 29.106,
+      "max_ms": 32.466
+    }
+  }
+}

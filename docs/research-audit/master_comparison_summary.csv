@@ -1,0 +1,29 @@
+Category,Metric,FAA_NASR_2601,FAA_CIFP_2601,Dynon_2601,Garmin_FW_2601,Jeppesen_FW_2601,Garmin_Heli_2601,Jeppesen_Heli_2601
+Airports (US),Total US Facilities,19523,19159,13472,6996,7646,19131,19133
+Airports (US),Public-Use Airports (A/PU),4746,4730 (PA),4730,4726,4716,4730,4727
+Airports (US),Private-Use Airports (A/PR),8344,8003 (PA),8003,1382,806,8004,8003
+Airports (US),Private Heliports (H/PR),5647,5687 (HA),0,637,2056,5638,5639
+Airports (US),Non-FAA-NASR US Facilities,0,0,25 (CIFP Pac/Can),1,29,2,29
+Airports (US),Median Coord Error vs NASR (m),0.0,0.0,0.22,0.825,0.843,0.825,0.843
+Airports (US),Max Coord Error vs NASR (m),0.0,0.0,0.875,1.618,2325.8,1.618,2325.8
+Airports (US),Elev Diff >1 ft vs NASR,0,0,0,0,131,0,131
+NAVAIDs (US),VOR/DME/TACAN (+ILS-DME) Matched CIFP,1143 (ex ILS-DME),2087,1011 (2613: 1929),2079,2078,2079,2065
+NAVAIDs (US),NDB Matched CIFP,417,409,409,398,387,398,383
+Waypoints (US),Enroute Waypoints Matched CIFP,69896 (All Fixes),32142,31482,32033,28377,32038,28206
+Waypoints (US),VFR Waypoints (NASR),654,0,654,Included in T15,Partial,Included in T15,Partial
+Airways (US),Unique US Airways Matched,1466,1466,0,1466,1466,1466,1465
+Procedures (US),Airports with IAPs,N/A,3016,0,3829,3919,3829,3914
+Procedures (US),Extra IAP Airports Beyond FAA CIFP,N/A,0,0,821,911,821,910
+Procedures (US),Airports with SIDs,N/A,542,0,1286,1307,1286,1307
+Procedures (US),Extra SID Airports Beyond FAA CIFP,N/A,0,0,741,774,741,774
+Procedures (US),Airports with STARs,N/A,480,0,478,477,478,477
+Procedures (US),Airports with WAAS LPV/LP FAS Blocks,N/A,2317,0,2901,2972,2901,2972
+Procedures (US),FAA Not_In_CIFP Exclusive Airports Covered,N/A,0/10,0/10,10/10,10/10,10/10,10/10
+Airspace (US),Controlled Airspace Volumes,5608 (SHP w/ E),1280,1280,2078,2029,2078,2028
+Airspace (US),Special Use Airspace (SUA) Volumes,1547 (ADDS),1579,1579,1701,1627,1701,1614
+Obstacles (US),FAA DOF Obstacles >=200 ft AGL,190318 (173715 US),N/A,190327,172058,Same ODB2,171958,Same ODB2
+Obstacles (US),FAA DOF Obstacles <200 ft AGL,435029,N/A,0,0,Same ODB2,334209,Same ODB2
+Obstacles (US),Core-US Non-FAA Point Obstacles (32.5-41.5N),0,N/A,0,296,Same ODB2,6080,Same ODB2
+Obstacles (US),Power / HOT Line Vectors (N. America),0,N/A,0,2522,Same ODB2,3538,Same ODB2
+Obstacles (US),Median Coord Error vs FAA DOF (m),0.0,N/A,0.305,0.0066,Same ODB2,0.0066,Same ODB2
+Metadata (US),Airport Remarks / FBO Directory,NASR APT_RMK,None,12604 apts (NASR RMK),AOPA XML (5159 apts),AOPA XML (5159 apts),AOPA XML (5159 apts),AOPA XML (5159 apts)

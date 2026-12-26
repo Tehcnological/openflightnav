@@ -1,0 +1,298 @@
+{
+  "review_metadata": {
+    "role": "Independent Scientific Reviewer (Adversarial Peer Review — Phase 2)",
+    "review_date_utc": "2026-12-26",
+    "verification_script": "scripts/p2_independent_scientific_review.py",
+    "artifacts_audited": [
+      "results/p2_ultimate_provenance_master_matrix.json",
+      "results/p2_ultimate_provenance_master_matrix.csv",
+      "results/p2_procedures_provenance.json",
+      "results/p2_airspace_igrf_comms_provenance.json",
+      "results/p2_obstacles_hotlines_provenance.json",
+      "results/p2_aopa_economics_opensource.json"
+    ],
+    "raw_files_independently_inspected": [
+      "<offline-audit: Garmin ADB2 Transatlantic Cycle 2601>",
+      "<offline-audit: Jeppesen ADB2 Worldwide Cycle 2601>",
+      "<offline-audit: Garmin ODB2 Fixed-Wing Cycle 26B1>",
+      "<offline-audit: Garmin ODB2 Helicopter Cycle 26B1>",
+      "<offline-audit: AOPA US Airport Directory Cycle 26D1>",
+      "data/raw/faa_2601/CIFP_260122.zip",
+      "data/raw/faa_2601/22_Jan_2026_CSV.zip",
+      "data/raw/faa_2601/DOF_251221.zip",
+      "data/raw/p2_public/igrf14coeffs.txt",
+      "data/raw/p2_public/d-tpp_Metafile_2609.xml",
+      "data/raw/p2_public/d-tpp_Metafile_2613.xml",
+      "data/raw/p2_public/us_states_5m.zip",
+      "data/derived/open_faa_2601_research.sqlite"
+    ]
+  },
+  "raw_reverification_checks": {
+    "check_a_igrf14_bit_for_bit": {
+      "status": "PASS",
+      "claim_audited": "T75 (260 float32s @ 0x0638) and T100 (416 float32s @ 0x0a7c) match IAGA/NOAA IGRF-14 (2025.0 + 2025-2030 SV) bit-for-bit; T76 is synthesized from IGRF-14 epoch 2026.0; T44 is exact 3x3 decimation of T76; all four tables byte-identical across Garmin & Jeppesen ADB2.",
+      "independent_numbers": {
+        "T75_offset_hex": "0x638",
+        "T75_size_bytes": 1092,
+        "T75_part_number": "006-D0159-05",
+        "T75_epoch": 2025.0,
+        "T75_degree_N": 10,
+        "T75_inv_crc32_valid": true,
+        "T75_byte_identical_G_vs_J": true,
+        "T75_exact_ieee754_float32_byte_matches": "260/260 (100.0%)",
+        "T75_max_abs_diff_nT": 9.765625009094947e-05,
+        "T100_offset_hex": "0xa7c",
+        "T100_size_bytes": 1716,
+        "T100_part_number": "006-D2658-03",
+        "T100_epoch": 2025.0,
+        "T100_degree_N": 13,
+        "T100_inv_crc32_valid": true,
+        "T100_byte_identical_G_vs_J": true,
+        "T100_exact_ieee754_float32_byte_matches": "416/416 (100.0%)",
+        "T100_max_abs_diff_nT": 9.765625009094947e-05,
+        "T76_byte_identical_G_vs_J": true,
+        "T44_byte_identical_G_vs_J": true,
+        "T44_exact_3x3_subsample_of_T76": "1860/1860 (100.0%)",
+        "ten_city_independent_wgs84_synthesis_err_deg_range": [0.00037, 0.00683]
+      },
+      "reviewer_notes": "Independently verified at the raw IEEE-754 4-byte level. Unimpeachable empirical proof."
+    },
+    "check_b_us_G_point_obstacles_vs_raw_dof_251221": {
+      "status": "PASS_WITH_MINOR_TEXT_ERRATA",
+      "claim_audited": "100% of US G- point obstacles in Fixed-Wing (1,202) and Helicopter (12,931) ODB2 match public FAA DOF 251221 within 1.18-1.22 cm, with 100% of matched ORS IDs absent as A.. records due to compiler clustering and border deduplication.",
+      "independent_numbers": {
+        "raw_dof_251221_unique_ors": 625378,
+        "fixed_wing_us_A_exact_in_dof251221": "172662/172662 (100.0%)",
+        "fixed_wing_us_G_total": 1202,
+        "fixed_wing_us_G_onshore_plus_coastal": "1197 + 5",
+        "fixed_wing_us_G_max_dist_cm": 1.1826,
+        "fixed_wing_us_G_median_dist_mm": 6.424,
+        "fixed_wing_us_G_ors_absent_as_A": "1202/1202 (100.0%)",
+        "fixed_wing_us_G_cluster_ge2_within_30m": "454/1202 (37.77%, single-cycle DOF_251221)",
+        "fixed_wing_us_G_exact_agl_nearest_pct": 76.54,
+        "fixed_wing_us_G_exact_agl_equals_cluster_max_pct": 91.01,
+        "fixed_wing_us_G_with_oe_aaa_asn_pct": 91.93,
+        "helicopter_us_A_exact_in_dof251221": "507679/507679 (100.0%; 4 extra A-records outside Workstream C's coarse gate)",
+        "helicopter_us_G_total": 12931,
+        "helicopter_us_G_onshore_plus_coastal": "12916 + 15",
+        "helicopter_us_G_max_dist_cm": 1.2195,
+        "helicopter_us_G_median_dist_mm": 6.568,
+        "helicopter_us_G_ors_absent_as_A": "12931/12931 (100.0%)",
+        "helicopter_us_G_cluster_ge2_within_30m": "12169/12931 (94.11%, single-cycle DOF_251221)",
+        "helicopter_us_G_exact_agl_nearest_pct": 68.78,
+        "helicopter_us_G_exact_agl_equals_cluster_max_pct": 90.71,
+        "helicopter_us_G_with_oe_aaa_asn_pct": 77.57,
+        "adversarial_conus_32_5_to_41_5N_non_us_G_probe": {
+          "fixed_wing_count": 1,
+          "fixed_wing_record": "G-598306 (32.51222N, -117.01583W) — Tijuana, Mexico, matches FAA DOF MX-000590 at 0.01 m",
+          "helicopter_count": 4,
+          "helicopter_records": "G-073041, G-073040, G-612722 (Tijuana, Mexico) & G-001147 (Mexicali, Mexico) — all 4 lie south of the US-Mexico border"
+        }
+      },
+      "reviewer_notes": "Core finding is 100% verified directly against single-cycle DOF_251221.zip (no 3-cycle union needed!), and the jump from exact_agl_nearest (68.8-76.5%) to exact_agl_equals_cluster_max (90.7-91.0%) independently corroborates the cluster-merging compiler mechanism. Two minor text errata were caught in p2_obstacles_hotlines_provenance.json executive_findings_summary: (1) stale text '99.92-99.98% <= 0.1 m' contradicts the true verified 100.00% <= 1.22 cm; (2) 'all 227 FW / 5,926 Heli G- records in that band match FAA DOF 251221 100.00%' overlooks that 1 FW and 4 Heli G- records in [32.5N, 41.5N] actually sit in Tijuana/Mexicali, Mexico (leaving 226/226 FW and 5,922/5,922 Heli true-US records at 100.00%)."
+    },
+    "check_c_waas_fas_crc32_dual_vendor": {
+      "status": "PASS",
+      "claim_audited": "Garmin FW holds 5,615 US FAS blocks (4,709 exact CIFP CRC32 + 181 same-apt-channel LP diff-CRC + 725 extra beyond CIFP); 601/725 (82.9%) extra FAS blocks match Jeppesen bit-for-bit on RTCA DO-229 CRC32.",
+      "independent_numbers": {
+        "garmin_us_fas_total": 5615,
+        "jepp_us_fas_total": 5670,
+        "raw_faacifp18_fas_total": 4892,
+        "garmin_exact_cifp_crc32": 4709,
+        "garmin_cifp_same_apt_ch_diff_crc": 181,
+        "diff_crc_breakdown_independently_verified": "180 LP (val_raw=0) + 1 LPV (val_raw=250)",
+        "garmin_extra_beyond_cifp": 725,
+        "extra_exact_jepp_crc32": "601/725 (82.90%)",
+        "extra_exact_jepp_full_40byte_fas_payload": "601/601 (100.0% of CRC matches identical across all 40 FAS bytes)",
+        "extra_exact_jepp_full_43byte_adb2_record": "579/601",
+        "extra_same_apt_ch_diff_crc_jepp": 5,
+        "extra_garmin_only": 119,
+        "spot_checked_dod_and_pins_samples": [
+          "KADW (ch 52205/52206, CRC 01752876/67BA2A4F): absent in FAACIFP18, 43/43 bytes identical to Jepp",
+          "KAPG (ch 70342, CRC F469B1C8): absent in FAACIFP18, 43/43 bytes identical to Jepp",
+          "00OI Miami Valley Hospital (ch 53937, CRC 5BA9DF77): absent in FAACIFP18, 43/43 bytes identical to Jepp",
+          "01OH Atrium Medical Center (ch 54099, CRC B92A993D): absent in FAACIFP18, 43/43 bytes identical to Jepp",
+          "01WA Willapa Harbor (ch 47287, CRC 52ECCD51): absent in FAACIFP18, 40/40 FAS bytes identical to Jepp",
+          "04TT Brushy Creek Ranch (ch 76944/63329, CRC 4C3BD205/A07A2D12): absent in FAACIFP18, 43/43 bytes identical to Jepp",
+          "KEBY USCG Neah Bay (ch 98352, CRC 093DF7E4): absent in FAACIFP18, 40/40 FAS bytes identical to Jepp",
+          "KAPT Marion County (ch 97907, CRC E5300A1A): absent in FAACIFP18, 43/43 bytes identical to Jepp"
+        ]
+      },
+      "reviewer_notes": "Every count reproduced exactly from raw binaries and FAACIFP18. Independent 40-byte payload comparison strengthens Workstream A's proof: all 601 CRC32 matches are identical across all 40 bytes of the RTCA DO-229 FAS block."
+    },
+    "check_d_aopa_xml_and_garmin_fuel": {
+      "status": "PASS_WITH_ACCOUNTING_REFINEMENTS",
+      "claim_audited": "AIRPORT_DIRECTORY1 contains 5,159 XMLs (valid inverted CRC32), 100% matched by SITE_NO to NASR APT_BASE.csv within <1 cm, 3,165 airports with 7,709 FBOs, and 2,827 airports with 6,975 'Fuel prices by Garmin as of 09-JAN-26' lines.",
+      "independent_numbers": {
+        "container_bytes": 11090063,
+        "inv_crc32_valid": true,
+        "xml_count": 5159,
+        "exact_nasr_site_no_matches": "5159/5159 (100.0%)",
+        "coord_max_diff_m": 0.00737,
+        "coord_median_diff_m": 0.00405,
+        "fuel_price_airports": 2827,
+        "fuel_price_lines": 6975,
+        "verbatim_fuel_header_all_2827": "Fuel prices by Garmin as of 09-JAN-26",
+        "fbo_airports": 3165,
+        "fbo_total_records": 7709,
+        "accounting_audit_findings": {
+          "nasr_country_breakdown_of_5159_xmls": {
+            "US": 5025,
+            "CA": 79,
+            "BS": 26,
+            "MH": 11,
+            "FM": 5,
+            "TC": 4,
+            "PW": 3,
+            "AN": 2,
+            "MF_AI_VG_BM_combined": 4
+          },
+          "non_us_sovereign_airports_inside_nasr": "134/5159 (2.60%) — carried inside FAA NASR APT_BASE.csv under 90xxx.*A / foreign country codes",
+          "thumbnail_filename_leaf_nodes_counted_under_P1_dci_apt_info": 3023,
+          "copyright_info_leaf_nodes_counted_under_P4_AOPA": 5159
+        }
+      },
+      "reviewer_notes": "All headline counts verified exactly. Three subtle accounting refinements identified: (1) 3,023 dci_apt_info/thumbnail_filename nodes (AOPA/Garmin diagram filenames) were included in P1_US_GOV_FREE; (2) 5,159 boilerplate copyright_info strings (704,451 B = 2.41% of bytes) were counted as substantive P4 commercial directory data rather than legal/structural boilerplate; (3) 134/5,159 airports are non-US-sovereign border/Pacific/Caribbean airports relayed inside FAA NASR."
+    },
+    "check_e_t86_t96_t39_t40_and_dtpp": {
+      "status": "PASS",
+      "claim_audited": "T86 has GRMNTEST and T96 has GRMN (identical G vs J); T39 Phase-1 bbox has 2,078 records including 247 OUTER AREA wrappers and 355 cross-border CY/MM/MY/TX records; T40 Phase-1 bbox has 1,701 records; d-TPP 2609 vs 2613 differs only on KHGT.",
+      "independent_numbers": {
+        "T86_idx30_GRMNTEST": {
+          "atsu": "GRMNTEST",
+          "nsap_hex": "4700278143505600000000000012345678901101",
+          "huff_name": "GARMIN TEST",
+          "identical_garmin_vs_jepp": true
+        },
+        "T96_idx39_GRMN": {
+          "atsu": "GRMN",
+          "region_code": "TST",
+          "huff_name": "GARMIN TEST FACILITY",
+          "identical_garmin_vs_jepp": true
+        },
+        "T39_phase1_bbox_total": 2078,
+        "T39_us_r21_hi3_count": 247,
+        "T39_us_r21_hi3_exact_bijection_with_OUTER_in_name": "247/247 (0 false positives, 0 false negatives)",
+        "T39_cross_border_non_us_by_prefix": {
+          "CY": 234,
+          "MM": 101,
+          "MY": 9,
+          "CZ": 4,
+          "CA": 2,
+          "TX": 2
+        },
+        "T39_us_TRSA_volumes": "76 across 24 US airports (spot-checked: Great Falls, Palm Springs, Fargo)",
+        "T39_us_SPEC_volumes": "46 (spot-checked: Pearson Field SFRA, Grand Canyon SFRA sectors)",
+        "T40_phase1_bbox_total": 1701,
+        "T40_non_cifp_verified_hits": [
+          "WASHINGTON DC FRZ",
+          "MAYPORT HIGH MOA",
+          "MAYPORT LOW MOA",
+          "R-2204 OLIKTOK POINT HIGH",
+          "R-2204 OLIKTOK POINT LOW"
+        ],
+        "dtpp_spot_checks": {
+          "KHGT": "military=M (MIN+IAP) in 2609, absent in 2613",
+          "3A2": "military=N (MIN+IAP, no DP) in both 2609 & 2613",
+          "KADW": "military=M (17 IAP, 6 DP, 11 STR, 1 APD, 1 MIN) in 2609"
+        }
+      },
+      "reviewer_notes": "100% independently verified. The exact 247/247 bijection between r21_hi==3 and 'OUTER' in T39 Huffman-decoded names is exceptionally clean."
+    },
+    "check_f_open_reference_sqlite_benchmark": {
+      "status": "PASS",
+      "claim_audited": "data/derived/open_faa_2601_research.sqlite is 136,962,048 bytes (SHA-256 de83588d...) containing 1,137,918 domain rows across 10 FAA Cycle 2601 tables.",
+      "independent_numbers": {
+        "exists": true,
+        "size_bytes": 136962048,
+        "sha256_match": true,
+        "total_rows": 1137918,
+        "airports": 19667,
+        "obstacles": 625378,
+        "cifp_procedures": 201795,
+        "cifp_airspace": 42160
+      },
+      "reviewer_notes": "Artifact exists and matches reported byte size, SHA-256, and row counts exactly."
+    }
+  },
+  "classification_critiques_and_adjustments": [
+    {
+      "id": "CRIT-1",
+      "severity": "HIGH (MUST FIX BEFORE PUBLICATION — OVERCLAIMING RISK)",
+      "affected_matrix_rows": [18, 19, 20],
+      "issue": "HOT Power-Line Horizontal Corridors conflate geometric public-data reproducibility with causal upstream provenance.",
+      "detailed_critique": "Rows 18 (FW N=2,392) and 19 (Heli N=2,857) assign 96.61%/96.57% to P1_US_GOV_FREE (2,311/2,759), 3.39%/3.43% to P3_PUBLIC_NONGOV_FREE (81/98), and 0% to P7_UNRESOLVED. This is scientifically invalid as a provenance claim: spatial proximity (<=500 m, median 6 m) between two GIS layers of the same physical high-voltage transmission towers proves public-data reproducibility/equivalence, NOT that Garmin actually sourced its corridors from HIFLD or OpenStreetMap. Indeed, Workstream C's own ID test proved Garmin's P-base IDs do NOT match HIFLD IDs (only 1/2,392 co-located ID collision), and Garmin could equally have licensed commercial corridor GIS (e.g., Platts/S&P Global, ABB/Ventyx, or utility feeds) or digitized charts. Furthermore, classifying the 7 FW / 13 Heli polylines that missed both HIFLD and OSM as P1 horizontal corridors merely because a vertex lies near a single FAA DOF point overreaches (a point does not define a polyline). Similarly, Row 20 (Heli Vertical Clearance Profiles) places 99.58% in P6_DERIVED_COMPUTED without acknowledging that third-party commercial wire-height engineering/LiDAR licensing (P4) cannot be ruled out from binary inspection alone.",
+      "recommended_adjustment": "Split HOT Power Lines explicitly into two distinct dimensions in the master matrix: (1) Strict Causal Upstream Provenance of US HOT Horizontal Corridors -> 100% P7_UNRESOLVED (upstream corridor vendor contract unobservable from binary); (2) Companion Public-Data Reproducibility Metric -> 96.32% HIFLD + 3.39% OSM = 99.71% FW (2,385/2,392) and 96.11% HIFLD + 3.43% OSM = 99.54% Heli (2,844/2,857), with the remaining 7 FW / 13 Heli reported as DOF-point-anchored only (not polyline-reproduced). For Row 20 (Vertical Clearance Profiles, and add symmetrical FW row), label as 'P6_DERIVED_COMPUTED (best-supported model via 99.6% DOF anchor + DEM draping; P4 third-party height feed not strictly excludable from binary)'."
+    },
+    {
+      "id": "CRIT-2",
+      "severity": "MODERATE-HIGH (SHOULD REFINE)",
+      "affected_matrix_rows": [22, 23],
+      "issue": "AOPA Airport Directory bundles Garmin Fuel Prices into P4_COMMERCIAL_LICENSED, misplaces 1,847 hybrid FAA/AOPA nodes + 135 KB empty spacers into P6_DERIVED_COMPUTED, and has minor sub-field accounting leaks (thumbnail_filename in P1, copyright_info in P4).",
+      "detailed_critique": "(a) 'Fuel prices by Garmin as of 09-JAN-26' (6,975 leaf nodes / 2.14%; 1,353,688 B / 4.62%) displays no third-party fuel-feed attribution in the XML; Garmin aggregates fuel prices through FBO submissions/Garmin Pilot/commercial feeds, so from the XML alone its split between P4 (commercial feed) and P5 (Garmin-collected) is unverifiable — it should be reported separately from AOPA's P4 directory as 'Garmin-Aggregated Commercial/Proprietary Fuel Feed (P4/P5; exact upstream feed P7)'. (b) Putting 1,847 HYBRID_FAA_AND_AOPA nodes (1,567 tpa_list where 1,390 are absent from NASR + 280 apt_noise where 116 are absent from NASR) and 135,696 B of empty <final_parg> spacer tags into P6_DERIVED_COMPUTED misuses the P6 ('derived/computed') bucket — these are mixed P1/P4 provenance or structural XML overhead, NOT computed fields. (c) 3,023 dci_apt_info/thumbnail_filename nodes (AOPA/Garmin diagram filenames) were counted in P1_US_GOV_FREE, and 5,159 uniform boilerplate copyright_info notices (704,451 B = 2.41% of bytes) were counted as substantive P4 directory content. (d) 134/5,159 XMLs (2.60%) are non-US-sovereign airports (79 CA, 26 BS, 11 MH, etc.) distributed free inside FAA NASR APT_BASE.csv.",
+      "recommended_adjustment": "In Rows 22 & 23: (1) Separate Garmin Fuel Prices explicitly from AOPA commercial directory in notes/columns (P4/P5 Garmin-aggregated feed); (2) Move the 1,847 hybrid TPA/noise nodes out of P6_DERIVED_COMPUTED into either their empirically resolved split (~221 P1 / ~1,506 P4 / ~120 P7_UNRESOLVED) or P7_UNRESOLVED (mixed P1/P4), and exclude empty <final_parg> spacers from P6; (3) Reallocate 3,023 thumbnail_filename nodes out of P1 and report AOPA P4 both gross and net of the 5,159 boilerplate copyright_info strings (net substantive P1=67.34% / P4-AOPA=28.97% / Garmin-Fuel=2.17% of non-boilerplate leaf nodes); (4) Add a footnote noting the 134 foreign/compact-state airports relayed inside FAA NASR."
+    },
+    {
+      "id": "CRIT-3",
+      "severity": "MODERATE (LABEL & SENSITIVITY PRECISION)",
+      "affected_matrix_rows": [1, 2, 3, 4],
+      "issue": "Procedures taxonomy needs (a) explicit caveat on d-TPP 2609/2613 vs 2601 AIRAC gap, (b) sensitivity row for WAAS FAS blocks because d-TPP PDFs do NOT publish 40-byte binary DoD FAS blocks, and (c) refined P4 label for FAA Order 8260.60 restricted-access Special Procedures.",
+      "detailed_critique": "(a) While FAACIFP18, NASR, and Not In CIFP_2601.xlsx are exact Cycle 2601, the d-TPP XML cross-match relies on Cycle 2609 (8 cycles later) + Cycle 2613 stability check (943/944 = 99.89% invariant, only KHGT changed). A 4-cycle forward check (2609->2613) strongly bounds but cannot mathematically eliminate O(1-5) airport commissioning/decommissioning changes across the 8-cycle backward gap (2601->2609). (b) Rows 1-2 properly show both Primary (DoD d-TPP=P1) and Sensitivity (DoD digital DAFIF=P4), whereas Rows 3-4 (WAAS FAS blocks) only show Primary (107 DoD FAS blocks = P1). This is inconsistent and actually backward for FAS blocks: FAA d-TPP PDF charts do NOT contain the 40-byte binary RTCA DO-229 FAS block or CRC32 — DoD binary FAS blocks are unavailable publicly and come strictly from restricted NGA/DoD digital channels! (c) Calling 738 FAA Order 8260.60 restricted Special Procedures (plus 3 non-dTPP USCG/Army airfields) 'P4_COMMERCIAL_LICENSED' conflates government-regulated, sponsor-restricted procedures (Forms 8260-7/8260-10) with purely commercial datasets like AOPA FBO directories.",
+      "recommended_adjustment": "(1) Qualify Rows 1-2 match_type/evidence_quality with the ~0.1-0.5% residual 8-cycle d-TPP AIRAC drift uncertainty; (2) Add the DoD Digital DAFIF Sensitivity view to Rows 3 & 4 (shifting Extra 725 FAS blocks from 14.76% P1 / 85.24% P4 to 0.00% P1 / 100.00% P4_RESTRICTED, and noting that d-TPP PDFs do not publish binary FAS blocks — making the restricted view the primary empirically accurate view for DoD FAS blocks!); (3) Rename/annotate P4 in the schema legend as 'P4_COMMERCIAL_OR_RESTRICTED_ACCESS' to cover both commercially licensed third-party data (AOPA) and restricted-access FAA Order 8260.60 / NGA DAFIF / USCG procedures."
+    },
+    {
+      "id": "CRIT-4",
+      "severity": "MODERATE (TAXONOMY DEFINITION ACCURACY)",
+      "affected_matrix_rows": [5, 6, 7, 10, 11, 12, 14, 15, 16, 17],
+      "issue": "Bucket label P2_INTL_GOV_INST_FREE overstates 'FREE' commercial availability for foreign ANSPs such as NAV CANADA and Mexico SENEAM.",
+      "detailed_critique": "Across T39/T40 cross-border volumes (355 / 176), ODB2 EC* Canadian border obstacles (382 / 380), and foreign ANSPs in T86/T96, records are labeled P2_INTL_GOV_INST_FREE. While IGRF-14 (IAGA/NOAA) and ICAO Annex 10/GOLD constants are genuinely public domain / free, many sovereign civil aviation authorities (notably NAV CANADA and several national European/global AIPs) charge commercial data-redistribution fees or restrict commercial bulk reuse (as Workstream D itself correctly notes in its economic cost drivers!). Calling NAV CANADA border obstacles and Canadian Class B/C/D airspace 'FREE' creates an internal contradiction with Workstream D.",
+      "recommended_adjustment": "Refine the P2 bucket definition in the master matrix and report from 'International Gov/Institutional FREE' to 'P2_INTL_GOV_INST_AUTHORITY (Foreign Sovereign ANSP / International Scientific Body — public-domain for IGRF/ICAO standards; state AIP redistribution fees vary by country, e.g., NAV CANADA)'. No row counts need to change, and the internal contradiction with Workstream D disappears."
+    },
+    {
+      "id": "CRIT-5",
+      "severity": "MINOR (PRECISION & INTERNAL CONSISTENCY)",
+      "affected_matrix_rows": [5, 6, 13, 14, 16],
+      "issue": "Minor precision tightenings on T39 TRSA/SPEC matching, T91-T95 opacity, and Workstream C executive summary text errata.",
+      "detailed_critique": "(a) Workstream B's script assigned US T39 TRSA (76) and SPEC (46) volumes to P1 by class code rather than per-polygon geometric matching; our independent audit of decoded names confirms they are genuine FAA TRSAs and Part 93 SFRAs, so qualify match_type accordingly. Also note that Workstream B's 0-unresolved T40 result applies to Garmin_FW (Jepp_FW had 274 unresolved mostly blank-agency Canadian zones in Workstream B's parser). (b) Row 13 labels T83/T91-T95/T98-T99/T101 as 'HIGH (full binary decode)', whereas T91, T93, T94, T95 internal bitfields were only structurally profiled; downgrade Row 13 evidence_quality to 'MODERATE-HIGH (structural schema & G-vs-J diff; T91/T93/T95 internal bitfields partially opaque)'. (c) Fix the two minor text errata in Workstream C's executive summary ('99.92-99.98% <= 0.1 m' -> '100.00% <= 1.22 cm'; and note that 1 FW / 4 Heli G- records in [32.5N, 41.5N] sit in Tijuana/Mexicali, Mexico).",
+      "recommended_adjustment": "Apply these three concise text/evidence-quality corrections before publication."
+    },
+    {
+      "id": "CRIT-6",
+      "severity": "LOW (METHODOLOGICAL COMPLETENESS — NO OVERCLAIMING FOUND)",
+      "affected_matrix_rows": [],
+      "issue": "Economics & 19.0 s SQLite benchmark pass non-speculation and comparability checks; add two clarifying footnotes.",
+      "detailed_critique": "Workstream D cleanly avoided profit-margin speculation, separated certified IFR (Type 1/2 LOA) from non-TSO/VFR/EFB/sim pricing, and caveated the 19.0 s SQLite benchmark against DO-200B/DO-330/QA/non-US costs. Two small polish items: (1) Note that the 19.0 s open SQLite benchmark performs raw parsing + relational/R-Tree indexing of NASR/CIFP/DOF, NOT full ARINC 424 path-terminator leg geometry synthesis, airspace polygon construction, Huffman/flash binary packing, or IGRF/HOT-line compilation; (2) Footnote Garmin flyGarmin pricing ranges ($299-$1,199+/yr) as published trade-press/reference tiers because exact live quotes require tail-number login on fly.garmin.com (avoiding generic homepage citations without noting this).",
+      "recommended_adjustment": "Add those two brief footnotes to the Economics & Open-Source Benchmark section of the final report."
+    }
+  ],
+  "master_matrix_23_row_audit": [
+    {"row": 1, "subcategory": "Extra US Procedure Airports Beyond CIFP (Primary: DoD d-TPP=P1)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Add ~0.1-0.5% d-TPP 2609/2613 vs 2601 AIRAC drift caveat; clarify P4 as Commercial/Restricted-Access (Order 8260.60 + 3 USCG/Army)."},
+    {"row": 2, "subcategory": "Extra US Procedure Airports Beyond CIFP (Sensitivity: DoD DAFIF=P4)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Same AIRAC drift & P4 label clarification."},
+    {"row": 3, "subcategory": "All Garmin US WAAS FAS Data Blocks (Primary: DoD d-TPP=P1)", "verdict": "REVISION_REQUIRED", "action": "Add Sensitivity view (or make restricted-gov primary for the 107 DoD FAS blocks) because FAA d-TPP PDFs do NOT publish 40-byte binary FAS blocks; highlight 601/601 exact 40-byte Jeppesen payload identity."},
+    {"row": 4, "subcategory": "Extra US WAAS FAS Blocks Beyond FAA CIFP (Primary: DoD d-TPP=P1)", "verdict": "REVISION_REQUIRED", "action": "Same as Row 3: 107 DoD binary FAS blocks are unavailable in free d-TPP, so strict public-digital availability is 0/725 (0.0% P1 / 100.0% restricted-access P4)."},
+    {"row": 5, "subcategory": "Controlled Airspace T39 (Phase-1 US BBox)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Independently verified (2,078 total, 247/247 exact OUTER AREA bijection, 355 cross-border). Clarify P2 label (sovereign ANSP authority, not always free commercial redistribution) & class-verified TRSA/SPEC."},
+    {"row": 6, "subcategory": "Controlled Airspace T39 (True US-Sovereign Worldwide)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Same P2 & TRSA/SPEC clarifications."},
+    {"row": 7, "subcategory": "Special Use Airspace T40 (Phase-1 US BBox)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Independently verified (1,701 total, R-2204/Mayport/DC FRZ confirmed). Clarify P2 foreign ANSP label & note Garmin_FW scope."},
+    {"row": 8, "subcategory": "IGRF Spherical Harmonic Coefficients (T75 + T100)", "verdict": "VERIFIED", "action": "100% independently verified bit-for-bit (260/260 + 416/416 exact IEEE-754 bytes)."},
+    {"row": 9, "subcategory": "Precomputed Declination Lookup Grids (T76 + T44)", "verdict": "VERIFIED", "action": "100% independently verified (1,860/1,860 exact 3x3 decimation; 10-city max error 0.00683 deg)."},
+    {"row": 10, "subcategory": "SBAS Service Providers (T79)", "verdict": "VERIFIED", "action": "Clean."},
+    {"row": 11, "subcategory": "ATN B1 / Link 2000+ CPDLC Logon Directory (T86)", "verdict": "VERIFIED", "action": "Independently verified GRMNTEST identical G vs J."},
+    {"row": 12, "subcategory": "FANS-1/A ACARS / AFN Logon Directory (T96)", "verdict": "VERIFIED", "action": "Independently verified GRMN identical G vs J."},
+    {"row": 13, "subcategory": "Avionics Compiler / Capability Metadata (T83, T91-T95, T98-T99, T101)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Change evidence_quality from 'HIGH (full binary decode)' to 'MODERATE-HIGH (T91/T93/T95 internal bitfields partially opaque)'."},
+    {"row": 14, "subcategory": "US Point Obstacles — Fixed-Wing ODB2 (Raw Source Origin)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "100% independently verified (1,202/1,202 <= 1.1826 cm, 100% absent as A..). Clarify P2 label for 382 NAV CANADA EC* records & fix Workstream C text errata."},
+    {"row": 15, "subcategory": "US Point Obstacles — Fixed-Wing ODB2 (Compiler-Transform Sensitivity)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Same P2 label note."},
+    {"row": 16, "subcategory": "US Point Obstacles — Helicopter ODB2 (Raw Source Origin)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "100% independently verified (12,931/12,931 <= 1.2195 cm, 100% absent as A.., cluster max-height confirmed). Clarify P2 label & fix Workstream C text errata."},
+    {"row": 17, "subcategory": "US Point Obstacles — Helicopter ODB2 (Compiler-Transform Sensitivity)", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Same P2 label note."},
+    {"row": 18, "subcategory": "US HOT Power-Line Polylines — Fixed-Wing (Horizontal Corridors)", "verdict": "REVISION_REQUIRED", "action": "CRITICAL: Do NOT classify 96.61% P1 / 3.39% P3 / 0% P7 as proven causal sourcing! Reclassify Strict Causal Upstream Provenance as 100% P7_UNRESOLVED and report 96.32% HIFLD + 3.39% OSM (99.71%) explicitly as Public-Data Geometric Reproducibility (excluding 7 DOF-point-only lines from horizontal corridor P1)."},
+    {"row": 19, "subcategory": "US HOT Power-Line Polylines — Helicopter (Horizontal Corridors)", "verdict": "REVISION_REQUIRED", "action": "CRITICAL: Same as Row 18 (100% P7_UNRESOLVED for strict causal vendor provenance; 96.11% HIFLD + 3.43% OSM = 99.54% as Public-Data Geometric Reproducibility, excluding 13 DOF-point-only lines)."},
+    {"row": 20, "subcategory": "US HOT Power-Line Vertical Clearance Profiles — Helicopter", "verdict": "VERIFIED_WITH_QUALIFICATION", "action": "Qualify P6_DERIVED_COMPUTED (99.58%) to note that third-party commercial wire-height engineering/LiDAR (P4) cannot be strictly excluded from binary inspection alone; add matching Fixed-Wing count (2,386/2,392 = 99.75%)."},
+    {"row": 21, "subcategory": "Non-US North American HOT Power Lines (Canada / Offshore)", "verdict": "VERIFIED", "action": "Exemplary conservative classification (100% P7_UNRESOLVED)."},
+    {"row": 22, "subcategory": "AOPA US Airport Directory XML Leaf Data Nodes (5,159 XMLs)", "verdict": "REVISION_REQUIRED", "action": "Separate Garmin Fuel Prices (6,975 = 2.14%, P4/P5 Garmin-aggregated) from AOPA P4; move 1,847 hybrid TPA/noise out of P6_DERIVED_COMPUTED into resolved P1/P4 split or P7_UNRESOLVED; reallocate 3,023 thumbnail_filename out of P1 and report net of 5,159 copyright_info boilerplate; footnote 134 foreign NASR airports."},
+    {"row": 23, "subcategory": "AOPA US Airport Directory Section Bytes (5,159 XMLs)", "verdict": "REVISION_REQUIRED", "action": "Separate Garmin Fuel Prices (1,353,688 B = 4.62%) from AOPA P4; remove 135,696 B empty <final_parg> spacers and 271,879 B hybrid TPA/noise from P6_DERIVED_COMPUTED; report AOPA bytes both gross (44.01%) and net of 704,451 B copyright_info boilerplate (41.60%)."}
+  ],
+  "overall_scientific_verdict": {
+    "empirical_foundation_rating": "VERY STRONG (6/6 independent raw-binary and raw-public-dataset re-verifications PASSED; zero fabricated, irreproducible, or mathematically broken core numbers)",
+    "classification_rigor_rating": "GOOD BUT REQUIRES TARGETED HARDENING BEFORE PUBLICATION (6 of 23 matrix rows require substantive classification/framing revisions; 11 require brief precision qualifications; 6 pass verbatim)",
+    "publication_readiness": "ACCEPT WITH MINOR-TO-MODERATE REVISIONS (specifically: strictly separate HOT-line geometric reproducibility from causal provenance [CRIT-1], clean up AOPA fuel/hybrid/boilerplate/thumbnail accounting [CRIT-2], add the DoD binary FAS sensitivity & P4 restricted-access label [CRIT-3], and refine the P2 foreign ANSP 'FREE' label [CRIT-4]). Once those 4 adjustments are applied to the master matrix and final narrative, the study's empirical claims are fully publication-grade and resilient to hostile technical peer review."
+  }
+}

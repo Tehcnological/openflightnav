@@ -21,9 +21,14 @@ from openflightnav import (
 )
 
 CACHE_DIR = Path(os.environ.get("OFN_TEST_DB_DIR", Path(__file__).resolve().parents[1] / "cache" / "out"))
+_V1_BACKUP = Path(__file__).resolve().parents[1] / "cache" / "out_v1_backup"
+CACHE_V1_DIR = Path(
+    os.environ.get("OFN_TEST_V1_DB_DIR", _V1_BACKUP if _V1_BACKUP.is_dir() else CACHE_DIR)
+)
 CACHE_V2_DIR = Path(os.environ.get("OFN_TEST_V2_DB_DIR", Path(__file__).resolve().parents[1] / "cache" / "out_v2"))
 DB_2601 = CACHE_DIR / "openflightnav_2601.sqlite"
 DB_2613 = CACHE_DIR / "openflightnav_2613.sqlite"
+DB_V1_2613 = CACHE_V1_DIR / "openflightnav_2613.sqlite"
 DB_V2_2601 = CACHE_V2_DIR / "openflightnav_2601.sqlite"
 DB_V2_2613 = CACHE_V2_DIR / "openflightnav_2613.sqlite"
 
@@ -31,6 +36,10 @@ requires_real_2601 = pytest.mark.skipif(not DB_2601.is_file(), reason="Real FAA 
 requires_real_both = pytest.mark.skipif(
     not (DB_2601.is_file() and DB_2613.is_file()),
     reason="Both real FAA 2601 & 2613 DBs not compiled locally",
+)
+requires_v1_and_v2 = pytest.mark.skipif(
+    not (DB_V1_2613.is_file() and DB_V2_2613.is_file()),
+    reason="Both Schema v1 backup and Schema v2 2613 DBs not available locally",
 )
 requires_v2_2613 = pytest.mark.skipif(not DB_V2_2613.is_file(), reason="Staged Schema v2 2613 DB not compiled locally")
 requires_v2_both = pytest.mark.skipif(
@@ -219,11 +228,10 @@ def test_real_faa_v2_2613_missed_approach_localizer_split_dme_and_omissions() ->
         assert all(leg["geometry"] is None for leg in wg_i25l["missed"] if leg["geom_status"] == "CONDITIONAL")
 
 
-@requires_real_both
-@requires_v2_both
+@requires_v1_and_v2
 def test_real_faa_v1_and_v2_backward_compatible_negotiation() -> None:
-    """Confirm v2 SDK negotiates both legacy Schema v1 and staged Schema v2 DBs cleanly."""
-    with NavDatabase(DB_2613) as db_v1, NavDatabase(DB_V2_2613) as db_v2:
+    """Confirm v2 SDK negotiates both archived Schema v1 and production Schema v2 DBs cleanly."""
+    with NavDatabase(DB_V1_2613) as db_v1, NavDatabase(DB_V2_2613) as db_v2:
         assert db_v1.schema_major == 1
         assert db_v1.has_procedure_geometries is False
         assert db_v2.schema_major == 2

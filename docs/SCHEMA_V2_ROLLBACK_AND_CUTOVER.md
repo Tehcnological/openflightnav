@@ -36,8 +36,8 @@ Get-FileHash "$root\cache\out_v1_backup\openflightnav_*.sqlite" -Algorithm SHA25
 ### Step 2.2 — Validate Staged Schema v2 Databases Before Swap
 ```powershell
 $py = "$root\.venv\Scripts\python.exe"
-& $py -m openflightnav validate "$root\cache\out_v2\openflightnav_2601.sqlite"
-& $py -m openflightnav validate "$root\cache\out_v2\openflightnav_2613.sqlite"
+& $py -m openflightnav.cli validate "$root\cache\out_v2\openflightnav_2601.sqlite"
+& $py -m openflightnav.cli validate "$root\cache\out_v2\openflightnav_2613.sqlite"
 Get-FileHash "$root\cache\out_v2\openflightnav_*.sqlite" -Algorithm SHA256 |
     Format-Table -AutoSize | Out-File "$root\cache\out_v2\SHA256SUMS.txt" -Encoding utf8
 ```
@@ -80,7 +80,7 @@ foreach ($cyc in @('2601', '2613')) {
 # Verify hashes match pre-cutover snapshot
 Get-FileHash "$root\cache\out\openflightnav_*.sqlite" -Algorithm SHA256
 # Verify SDK reads restored v1 DB cleanly
-& "$root\.venv\Scripts\python.exe" -m openflightnav validate "$root\cache\out\openflightnav_2613.sqlite"
+& "$root\.venv\Scripts\python.exe" -m openflightnav.cli validate "$root\cache\out\openflightnav_2613.sqlite"
 ```
 
 Because SightLine keys tiles by `(CACHE_SCHEMA_VERSION, db_schema_version, airac_cycle, ...)`, reverting `cache/out/` to Schema `1.0.0` automatically switches SightLine back to its untouched v1 tile namespace with **zero** manual cache deletion required. (If rolling back on an older SightLine checkout predating schema-aware caching, delete `B:\sightline-work\phase5\cache\ofn\v2\` before re-running.)

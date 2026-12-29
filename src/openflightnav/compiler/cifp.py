@@ -1,13 +1,25 @@
 """FAA CIFP (ARINC 424-18) ingester (17 U.S.C. § 105 public domain).
 
-Parses:
-  - D  / DB : VHF & NDB Navaids
-  - EA / PC : Enroute & Terminal Waypoints
-  - ER      : Enroute Airways
-  - PD/PE/PF: SID, STAR, and IAP Procedure Legs (resolving fix coordinates & missed-approach flag)
-  - PP      : WAAS SBAS Final Approach Segment (FAS) Path Point blocks
-  - UC / UR : Controlled & Restrictive/Special-Use Airspace polygons
-  - PG      : Runway thresholds (returned for NASR-vs-CIFP cross-validation!)
+Schema v2 parser preserving authoritative ARINC 424-18 parameters & provenance:
+  - D  / DB / PN : VHF (with split VOR/DME antennas & station decl), Enroute & Terminal NDBs
+  - PA / PG / PI : Airport ARP/magvar, Runway thresholds/bearings, Localizers & Glideslopes
+  - EA / PC      : Enroute & Terminal Waypoints
+  - HA / HC      : Heliport Reference Points & Heliport Terminal Waypoints
+  - ER           : Enroute Airways
+  - PD/PE/PF     : SID, STAR, and IAP Procedure Legs (+ cont '2' 'W' LOS metadata)
+  - HD / HF      : Heliport SID & IAP Procedure Legs
+  - PP           : WAAS SBAS Final Approach Segment (FAS) Path Point blocks
+  - UC / UR      : Controlled & Restrictive/Special-Use Airspace polygons
+
+Critical v2 corrections over v0.1.0:
+  - Fixes stateful `is_missed_approach` tracking per (airport, proc_type, proc_id,
+    route_type, transition_id): MAPt (`wp_desc[3]=='M'`) is the final leg of Final
+    Approach (`is_missed_approach=0`); missed approach starts at the first leg after
+    MAPt (`wp_desc[2]=='M'` or subsequent legs) and stays `1` through the missed segment.
+  - Preserves all geometry-critical ARINC 424-18 leg fields, split VOR/DME coordinates,
+    `PN` terminal NDBs, `PI` localizers/station declination, and `PA`/`PG` anchors.
+  - Never fabricates coordinates for genuinely missing FAA CIFP references; logs them
+    explicitly to `data_anomalies`.
 """
 
 from __future__ import annotations
@@ -16,10 +28,22 @@ import json
 import sqlite3
 import zipfile
 from collections import defaultdict
+from dataclasses import dataclass, field
 from pathlib import Path
+from typing import Any
 
 from openflightnav.geo import destination_point
 from openflightnav.types import DataQuality
+
+
+@dataclass
+class CifpReferenceContext:
+    """Authoritative CIFP reference metadata passed to the procedure geometry builder."""
+
+    pa_airports: dict[str, dict[str, Any]] = field(default_factory=dict)
+    pg_runways: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    navaid_station_decl: dict[tuple[str, str, str], float] = field(default_factory=dict)
+    localizers: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
 def parse_arinc_lat(s: str) -> float | None:
@@ -120,9 +144,56 @@ def parse_arinc_mag_var(raw: str) -> float | None:
         return None
 
 
-def _parse_proc_alt_ft(raw: str) -> int | None:
-    ft, _ = parse_arinc_alt(raw)
-    return int(round(ft)) if ft is not None else None
+def parse_arinc_course(raw: str) -> tuple[float | None, bool]:
+    """Parse 4-char ARINC 424 magnetic/true course (e.g., '0781' -> (78.1, False), '078T' -> (78.0, True))."""
+    s = raw.strip().upper()
+    if not s:
+        return None, False
+    if s.endswith("T") and s[:-1].isdigit():
+        return float(int(s[:-1])), True
+    if s.isdigit():
+        return int(s) / 10.0, False
+    return None, False
+
+
+def parse_arinc_rnp(raw: str) -> float | None:
+    """Parse 3-char ARINC 424-18 §5.211 RNP (2-digit mantissa + 1-digit negative exponent)."""
+    s = raw.strip()
+    if len(s) != 3 or not s.isdigit():
+        return None
+    mantissa = int(s[0:2])
+    exponent = int(s[2])
+    return round(mantissa * (10.0 ** (-exponent)), 4)
+
+
+def parse_arinc_dist_or_time(raw: str) -> tuple[float | None, float | None]:
+    """Parse 4-char ARINC 424 Route Distance / Holding Time ('0075' -> (7.5, None), 'T010' -> (None, 1.0))."""
+    s = raw.strip().upper()
+    if not s:
+        return None, None
+    if s.startswith("T") and s[1:].isdigit():
+        return None, int(s[1:]) / 10.0
+    if s.isdigit():
+        return int(s) / 10.0, None
+    return None, None
+
+
+def parse_arinc_vpa(raw: str) -> float | None:
+    """Parse 4-char ARINC 424 Vertical Path Angle (hundredths of deg, e.g. '-300' -> -3.0, ' 000' -> 0.0)."""
+    s = raw.strip()
+    if not s:
+        return None
+    try:
+        return int(s) / 100.0
+    except ValueError:
+        return None
+
+
+def _parse_proc_alt(raw: str) -> tuple[int | None, str]:
+    ft, ref = parse_arinc_alt(raw)
+    if ft is None:
+        return None, "" if ref == "UNK" else ref
+    return int(round(ft)), ref
 
 
 def _parse_int(raw: str) -> int | None:
@@ -130,6 +201,26 @@ def _parse_int(raw: str) -> int | None:
     if not s or not s.lstrip("+-").isdigit():
         return None
     return int(s)
+
+
+def _parse_fix_role(wp_desc: str) -> str:
+    """Map ARINC 424-18 §5.17 4-char Waypoint Description Code -> canonical fix role."""
+    if len(wp_desc) < 4:
+        return ""
+    c4 = wp_desc[3]
+    if c4 in ("A", "C", "D"):
+        return "IAF"
+    if c4 in ("B", "I"):
+        return "IF"
+    if c4 == "F":
+        return "FAF"
+    if c4 == "M":
+        return "MAP"
+    if c4 == "H":
+        return "MAHP"
+    if wp_desc[0] == "G":
+        return "RWY"
+    return ""
 
 
 def _circle_ring(lat: float, lon: float, radius_nm: float, steps: int = 36) -> list[list[float]]:
@@ -148,22 +239,36 @@ def ingest_cifp_zip(
     cifp_zip_path: str | Path,
     source_id: str,
     include_cifp_controlled_airspace: bool = False,
+    *,
+    ref_context: CifpReferenceContext | None = None,
 ) -> tuple[dict[str, int], dict[tuple[str, str], tuple[float, float]]]:
-    """Ingest FAA CIFP ARINC 424-18 archive into Schema v1 tables.
+    """Ingest FAA CIFP ARINC 424-18 archive into Schema v2 tables.
 
-    Returns (counts_dict, cifp_runway_thresholds_by_(icao, rwy_end_id)) for cross-validation.
+    Returns `(counts_dict, cifp_runway_thresholds_by_(icao, rwy_end_id))` for
+    NASR-vs-CIFP cross-validation. If `ref_context` is provided, populates it
+    with parsed CIFP `PA` airport magvars, `PG` runway geometry, `PI` localizers,
+    and navaid station declinations for procedure geometry reconstruction.
     """
+    ctx = ref_context if ref_context is not None else CifpReferenceContext()
+
     nav_rows: list[tuple] = []
+    loc_rows: list[tuple] = []
     wp_rows: list[tuple] = []
     awy_rows: list[tuple] = []
-    proc_raw: list[tuple] = []
+    proc_raw: list[dict[str, Any]] = []
+    los_by_leg_key: dict[tuple[str, str, str, str, str, int], str] = {}
     fas_by_key: dict[tuple[str, str, str], dict] = {}
     fas_waas_ch: dict[tuple[str, str, str], int] = {}
     cifp_rwy_thr: dict[tuple[str, str], tuple[float, float]] = {}
 
-    # Lookup tables for resolving procedure leg fix coordinates
-    fix_coords: dict[tuple[str, str, str], tuple[float, float]] = {}
-    fix_coords_fallback: dict[tuple[str, str], tuple[float, float]] = {}
+    # Section-qualified coordinate lookup tables:
+    #   fix_by_sec[(sec2, airport_or_empty, region, ident)] = (lat, lon)
+    #   nav_dme_by_sec[(sec2, airport_or_empty, region, ident)] = (dme_lat, dme_lon)
+    fix_by_sec: dict[tuple[str, str, str, str], tuple[float, float]] = {}
+    fix_by_arpt_reg: dict[tuple[str, str, str], tuple[float, float]] = {}
+    fix_by_reg: dict[tuple[str, str], tuple[float, float]] = {}
+    nav_dme_by_sec: dict[tuple[str, str, str, str], tuple[float, float]] = {}
+    nav_by_reg_fallback: dict[tuple[str, str], list[tuple[str, tuple[float, float], tuple[float, float] | None]]] = defaultdict(list)
 
     # Airspace segment accumulator keyed by volume identity
     asp_groups: dict[tuple, list[dict]] = defaultdict(list)
@@ -176,13 +281,15 @@ def ingest_cifp_zip(
             for raw_line in f:
                 if not raw_line.startswith(b"S") or len(raw_line) < 95:
                     continue
-                line = raw_line.decode("ascii", errors="ignore")
+                line = raw_line.decode("ascii", errors="ignore").rstrip("\r\n")
+                if len(line) < 132:
+                    line = line.ljust(132)
                 area = line[1:4].strip()
                 sec = line[4:5]
                 sub = line[5:6]
                 sub2 = line[12:13]
 
-                # 1. VHF Navaids (D ) & NDBs (DB)
+                # 1. VHF Navaids (D ) & Enroute NDBs (DB)
                 if sec == "D" and sub in (" ", "B"):
                     if line[21:22] not in ("0", "1"):
                         continue
@@ -190,21 +297,65 @@ def ingest_cifp_zip(
                     region = line[19:21].strip()
                     freq = line[22:27].strip()
                     nclass = line[27:32].strip()
+                    vor_lat = parse_arinc_lat(line[32:41])
+                    vor_lon = parse_arinc_lon(line[41:51])
+                    dme_lat = parse_arinc_lat(line[55:64]) if sub == " " else None
+                    dme_lon = parse_arinc_lon(line[64:74]) if sub == " " else None
+                    lat, lon = vor_lat, vor_lon
+                    if lat is None and dme_lat is not None:
+                        lat, lon = dme_lat, dme_lon
+                    if lat is None or lon is None:
+                        continue
+                    mag_var = parse_arinc_mag_var(line[74:79])
+                    dme_elev_ft = float(v) if (sub == " " and (v := _parse_int(line[79:84])) is not None) else None
+                    dme_bias_raw = _parse_int(line[85:87]) if sub == " " else None
+                    dme_bias_nm = (dme_bias_raw / 10.0) if dme_bias_raw is not None else None
+                    # For VHF navaids, col 75-79 is station declination; for NDB it is magnetic variation
+                    station_decl = mag_var if sub == " " else None
+                    name = line[93:123].strip()
+                    nav_rows.append((
+                        area, "VHF" if sub == " " else "NDB", ident, region,
+                        freq, nclass, lat, lon, mag_var, name, source_id,
+                        dme_lat, dme_lon, dme_elev_ft, station_decl, dme_bias_nm,
+                    ))
+                    sec2 = "D " if sub == " " else "DB"
+                    fix_by_sec[(sec2, "", region, ident)] = (lat, lon)
+                    fix_by_arpt_reg[("", region, ident)] = (lat, lon)
+                    fix_by_reg[(region, ident)] = (lat, lon)
+                    if dme_lat is not None and dme_lon is not None:
+                        nav_dme_by_sec[(sec2, "", region, ident)] = (dme_lat, dme_lon)
+                        dme_pt: tuple[float, float] | None = (dme_lat, dme_lon)
+                    else:
+                        dme_pt = None
+                    nav_by_reg_fallback[(region, ident)].append((sec2, (lat, lon), dme_pt))
+                    if station_decl is not None:
+                        ctx.navaid_station_decl[(sec2, region, ident)] = station_decl
+
+                # 1b. Terminal NDBs (PN at line[4:6] == 'PN')
+                elif sec == "P" and sub == "N":
+                    if line[21:22] not in ("0", "1"):
+                        continue
+                    arpt = line[6:10].strip()
+                    ident = line[13:17].strip()
+                    region = line[19:21].strip() or line[10:12].strip()
+                    freq = line[22:27].strip()
+                    nclass = line[27:32].strip()
                     lat = parse_arinc_lat(line[32:41])
                     lon = parse_arinc_lon(line[41:51])
-                    if lat is None and sub == " ":
-                        lat = parse_arinc_lat(line[55:64])
-                        lon = parse_arinc_lon(line[64:74])
                     if lat is None or lon is None:
                         continue
                     mag_var = parse_arinc_mag_var(line[74:79])
                     name = line[93:123].strip()
                     nav_rows.append((
-                        area, "VHF" if sub == " " else "NDB", ident, region,
+                        area, "NDB", ident, region,
                         freq, nclass, lat, lon, mag_var, name, source_id,
+                        None, None, None, None, None,
                     ))
-                    fix_coords[("", region, ident)] = (lat, lon)
-                    fix_coords_fallback[(region, ident)] = (lat, lon)
+                    fix_by_sec[("PN", arpt, region, ident)] = (lat, lon)
+                    fix_by_sec[("PN", "", region, ident)] = (lat, lon)
+                    fix_by_arpt_reg[(arpt, region, ident)] = (lat, lon)
+                    fix_by_reg[(region, ident)] = (lat, lon)
+                    nav_by_reg_fallback[(region, ident)].append(("PN", (lat, lon), None))
 
                 # 2. Enroute Waypoints (EA)
                 elif sec == "E" and sub == "A":
@@ -221,11 +372,12 @@ def ingest_cifp_zip(
                     wp_rows.append((
                         area, "ENROUTE", "", ident, region, wtype, lat, lon, name, source_id,
                     ))
-                    fix_coords[("", region, ident)] = (lat, lon)
-                    fix_coords_fallback[(region, ident)] = (lat, lon)
+                    fix_by_sec[("EA", "", region, ident)] = (lat, lon)
+                    fix_by_arpt_reg[("", region, ident)] = (lat, lon)
+                    fix_by_reg[(region, ident)] = (lat, lon)
 
-                # 3. Terminal Waypoints (PC)
-                elif sec == "P" and sub2 == "C":
+                # 3. Terminal Waypoints (PC) & Heliport Terminal Waypoints (HC)
+                elif sec in ("P", "H") and sub2 == "C":
                     if line[21:22] not in ("0", "1"):
                         continue
                     arpt = line[6:10].strip()
@@ -240,21 +392,121 @@ def ingest_cifp_zip(
                     wp_rows.append((
                         area, "TERMINAL", arpt, ident, region, wtype, lat, lon, name, source_id,
                     ))
-                    fix_coords[(arpt, region, ident)] = (lat, lon)
-                    fix_coords_fallback[(region, ident)] = (lat, lon)
+                    sec2 = f"{sec}C"
+                    fix_by_sec[(sec2, arpt, region, ident)] = (lat, lon)
+                    fix_by_arpt_reg[(arpt, region, ident)] = (lat, lon)
+                    fix_by_reg[(region, ident)] = (lat, lon)
 
-                # 4. Runways (PG) -> for NASR vs CIFP cross-validation & runway fix resolution
+                # 4a. Airport (PA) & Heliport (HA) Reference Points + Magnetic Variation
+                elif sec in ("P", "H") and sub2 == "A":
+                    if line[21:22] not in ("0", "1"):
+                        continue
+                    arpt = line[6:10].strip()
+                    region = line[10:12].strip()
+                    lat = parse_arinc_lat(line[32:41])
+                    lon = parse_arinc_lon(line[41:51])
+                    mv = parse_arinc_mag_var(line[51:56])
+                    elev = _parse_int(line[56:61])
+                    trans_alt = _parse_int(line[70:75])
+                    if lat is not None and lon is not None:
+                        sec2 = f"{sec}A"
+                        fix_by_sec[(sec2, arpt, region, arpt)] = (lat, lon)
+                        fix_by_sec[(sec2, "", region, arpt)] = (lat, lon)
+                        fix_by_arpt_reg[(arpt, region, arpt)] = (lat, lon)
+                        ctx.pa_airports[arpt] = {
+                            "airport_id": arpt,
+                            "region": region,
+                            "lat_deg": lat,
+                            "lon_deg": lon,
+                            "mag_var_deg": mv,
+                            "elev_ft": float(elev) if elev is not None else None,
+                            "trans_alt_ft": trans_alt,
+                            "is_heliport": (sec == "H"),
+                        }
+
+                # 4b. Runways (PG) -> NASR-vs-CIFP cross-validation, runway fix resolution & SID DER
                 elif sec == "P" and sub2 == "G":
                     if line[21:22] not in ("0", "1"):
                         continue
                     arpt = line[6:10].strip()
+                    region = line[10:12].strip()
                     rwy_end = line[13:18].strip()  # e.g., RW07L
+                    rwy_len = _parse_int(line[22:27])
+                    rwy_brg, rwy_brg_true = parse_arinc_course(line[27:31])
                     lat = parse_arinc_lat(line[32:41])
                     lon = parse_arinc_lon(line[41:51])
+                    elev = _parse_int(line[66:71])
                     if lat is not None and lon is not None:
                         end_clean = rwy_end[2:] if rwy_end.startswith("RW") else rwy_end
                         cifp_rwy_thr[(arpt, end_clean)] = (lat, lon)
-                        fix_coords[(arpt, line[10:12].strip(), rwy_end)] = (lat, lon)
+                        fix_by_sec[("PG", arpt, region, rwy_end)] = (lat, lon)
+                        fix_by_arpt_reg[(arpt, region, rwy_end)] = (lat, lon)
+                        ctx.pg_runways[(arpt, rwy_end)] = {
+                            "airport_id": arpt,
+                            "region": region,
+                            "rwy_id": rwy_end,
+                            "rwy_end_clean": end_clean,
+                            "thr_lat_deg": lat,
+                            "thr_lon_deg": lon,
+                            "length_ft": rwy_len,
+                            "bearing_deg": rwy_brg,
+                            "bearing_is_true": rwy_brg_true,
+                            "elev_ft": float(elev) if elev is not None else None,
+                        }
+
+                # 4c. Localizers & Glideslopes (PI)
+                elif sec == "P" and sub2 == "I":
+                    if line[21:22] not in ("0", "1"):
+                        continue
+                    arpt = line[6:10].strip()
+                    region = line[10:12].strip()
+                    loc_ident = line[13:17].strip()
+                    cat = line[17:18].strip()
+                    freq = line[22:27].strip()
+                    rwy_id = line[27:32].strip()
+                    loc_lat = parse_arinc_lat(line[32:41])
+                    loc_lon = parse_arinc_lon(line[41:51])
+                    if loc_lat is None or loc_lon is None:
+                        continue
+                    loc_brg, loc_brg_true = parse_arinc_course(line[51:55])
+                    gs_lat = parse_arinc_lat(line[55:64])
+                    gs_lon = parse_arinc_lon(line[64:74])
+                    loc_w_raw = _parse_int(line[83:87])
+                    loc_width_deg = (loc_w_raw / 100.0) if loc_w_raw is not None else None
+                    gs_ang_raw = _parse_int(line[87:90])
+                    gs_angle_deg = (gs_ang_raw / 100.0) if gs_ang_raw is not None else None
+                    station_decl = parse_arinc_mag_var(line[90:95])
+                    tch_raw = _parse_int(line[95:97])
+                    tch_ft = float(tch_raw) if tch_raw is not None else None
+                    gs_el_raw = _parse_int(line[97:102])
+                    gs_elev_ft = float(gs_el_raw) if gs_el_raw is not None else None
+                    loc_rows.append((
+                        area, arpt, region, loc_ident, cat, freq, rwy_id,
+                        loc_lat, loc_lon, loc_brg, 1 if loc_brg_true else 0,
+                        gs_lat, gs_lon, loc_width_deg, gs_angle_deg,
+                        station_decl, gs_elev_ft, tch_ft, source_id,
+                    ))
+                    fix_by_sec[("PI", arpt, region, loc_ident)] = (loc_lat, loc_lon)
+                    fix_by_sec[("PI", "", region, loc_ident)] = (loc_lat, loc_lon)
+                    fix_by_arpt_reg[(arpt, region, loc_ident)] = (loc_lat, loc_lon)
+                    nav_by_reg_fallback[(region, loc_ident)].append(("PI", (loc_lat, loc_lon), None))
+                    ctx.localizers[(arpt, loc_ident)] = {
+                        "airport_id": arpt,
+                        "region": region,
+                        "loc_ident": loc_ident,
+                        "runway_id": rwy_id,
+                        "loc_lat_deg": loc_lat,
+                        "loc_lon_deg": loc_lon,
+                        "loc_bearing_deg": loc_brg,
+                        "loc_bearing_is_true": loc_brg_true,
+                        "gs_lat_deg": gs_lat,
+                        "gs_lon_deg": gs_lon,
+                        "gs_angle_deg": gs_angle_deg,
+                        "station_decl_deg": station_decl,
+                        "tch_ft": tch_ft,
+                    }
+                    if station_decl is not None:
+                        ctx.navaid_station_decl[("PI", region, loc_ident)] = station_decl
 
                 # 5. Enroute Airways (ER)
                 elif sec == "E" and sub == "R":
@@ -273,32 +525,115 @@ def ingest_cifp_zip(
                         rtype, min_alt, max_alt, source_id,
                     ))
 
-                # 6. Procedures: SID (PD), STAR (PE), IAP (PF)
-                elif sec == "P" and sub2 in ("D", "E", "F"):
-                    if line[38:39] not in ("0", "1"):
-                        continue
+                # 6. Procedures: Airport SID/STAR/IAP (PD/PE/PF) & Heliport SID/IAP (HD/HF)
+                elif sec in ("P", "H") and sub2 in ("D", "E", "F"):
+                    cont = line[38:39]
                     arpt = line[6:10].strip()
                     ptype = {"D": "SID", "E": "STAR", "F": "IAP"}[sub2]
                     pid = line[13:19].strip()
                     rtype = line[19:20].strip()
                     trans = line[20:25].strip()
                     seq = _parse_int(line[26:29]) or 0
+                    if cont == "2" and line[39:40] == "W":
+                        # Level-of-Service continuation record (LPV / LNAV-VNAV / LNAV / LP)
+                        los_text = " ".join(line[40:106].split())
+                        if los_text:
+                            lkey = (arpt, ptype, pid, rtype, trans, seq)
+                            prev_los = los_by_leg_key.get(lkey, "")
+                            los_by_leg_key[lkey] = f"{prev_los}; {los_text}" if prev_los else los_text
+                        continue
+                    if cont not in ("0", "1"):
+                        continue
+
                     fix_id = line[29:34].strip()
                     fix_reg = line[34:36].strip()
+                    fix_sec = line[36:38]  # preserve trailing space for 'D '
+                    fix_sec_norm = fix_sec if fix_sec == "D " else fix_sec.strip()
                     wp_desc = line[39:43]
                     turn_dir = line[43:44].strip()
+                    rnp_nm = parse_arinc_rnp(line[44:47])
                     path_term = line[47:49].strip()
+                    turn_dir_valid = 1 if line[49:50].strip().upper() == "Y" else 0
+
+                    rec_nav = line[50:54].strip()
+                    rec_nav_reg = line[54:56].strip()
+                    rec_nav_sec_raw = line[78:80]
+                    rec_nav_sec = rec_nav_sec_raw if rec_nav_sec_raw == "D " else rec_nav_sec_raw.strip()
+
+                    arc_rad_raw = _parse_int(line[56:62])
+                    arc_radius_nm = (arc_rad_raw / 1000.0) if (arc_rad_raw is not None and arc_rad_raw > 0) else None
+                    theta_raw = _parse_int(line[62:66])
+                    theta_deg = (theta_raw / 10.0) if theta_raw is not None else None
+                    rho_raw = _parse_int(line[66:70])
+                    rho_nm = (rho_raw / 10.0) if rho_raw is not None else None
+
+                    course_deg, course_is_true = parse_arinc_course(line[70:74])
+                    route_dist_nm, hold_time_min = parse_arinc_dist_or_time(line[74:78])
+
                     alt_desc = line[82:83].strip()
-                    alt1 = _parse_proc_alt_ft(line[84:89])
-                    alt2 = _parse_proc_alt_ft(line[89:94])
-                    speed = _parse_int(line[99:102])
-                    # ARINC 424 col 42 (0-idx 41) == 'M' or col 40 == 'M' denotes missed approach / MAPt
-                    is_ma = 1 if ("M" in wp_desc[2:4]) else 0
-                    proc_raw.append((
-                        area, arpt, ptype, pid, rtype, trans, seq,
-                        fix_id, fix_reg, path_term, turn_dir,
-                        alt_desc, alt1, alt2, speed, is_ma,
-                    ))
+                    alt1_ft, alt1_ref = _parse_proc_alt(line[84:89])
+                    alt2_ft, alt2_ref = _parse_proc_alt(line[89:94])
+                    trans_alt_ft = _parse_int(line[94:99])
+                    speed_kt = _parse_int(line[99:102])
+                    vpa_deg = parse_arinc_vpa(line[102:106])
+
+                    ctr_fix = line[106:111].strip()
+                    ctr_reg = line[112:114].strip()
+                    ctr_sec_raw = line[114:116]
+                    ctr_sec = ctr_sec_raw if ctr_sec_raw == "D " else ctr_sec_raw.strip()
+
+                    speed_desc = line[117:118].strip()
+                    route_qual1 = line[118:119].strip()
+                    route_qual2 = line[119:120].strip()
+                    cifp_rec_no = _parse_int(line[123:128])
+                    cifp_cyc_date = line[128:132].strip()
+
+                    proc_raw.append({
+                        "area": area,
+                        "arpt": arpt,
+                        "ptype": ptype,
+                        "pid": pid,
+                        "rtype": rtype,
+                        "trans": trans,
+                        "seq": seq,
+                        "fix_id": fix_id,
+                        "fix_reg": fix_reg,
+                        "fix_sec": fix_sec_norm,
+                        "wp_desc": wp_desc,
+                        "is_flyover": 1 if (len(wp_desc) >= 2 and wp_desc[1] in ("Y", "B")) else 0,
+                        "is_end_of_route": 1 if (len(wp_desc) >= 2 and wp_desc[1] in ("E", "B")) else 0,
+                        "fix_role": _parse_fix_role(wp_desc),
+                        "path_term": path_term,
+                        "turn_dir": turn_dir,
+                        "turn_dir_valid": turn_dir_valid,
+                        "rnp_nm": rnp_nm,
+                        "rec_nav": rec_nav,
+                        "rec_nav_reg": rec_nav_reg,
+                        "rec_nav_sec": rec_nav_sec,
+                        "arc_radius_nm": arc_radius_nm,
+                        "theta_deg": theta_deg,
+                        "rho_nm": rho_nm,
+                        "course_deg": course_deg,
+                        "course_is_true": 1 if course_is_true else 0,
+                        "route_dist_nm": route_dist_nm,
+                        "hold_time_min": hold_time_min,
+                        "alt_desc": alt_desc,
+                        "alt1_ft": alt1_ft,
+                        "alt1_ref": alt1_ref,
+                        "alt2_ft": alt2_ft,
+                        "alt2_ref": alt2_ref,
+                        "trans_alt_ft": trans_alt_ft,
+                        "speed_kt": speed_kt,
+                        "speed_desc": speed_desc,
+                        "vpa_deg": vpa_deg,
+                        "ctr_fix": ctr_fix,
+                        "ctr_reg": ctr_reg,
+                        "ctr_sec": ctr_sec,
+                        "route_qual1": route_qual1,
+                        "route_qual2": route_qual2,
+                        "cifp_rec_no": cifp_rec_no,
+                        "cifp_cyc_date": cifp_cyc_date,
+                    })
 
                 # 7. WAAS SBAS Path Point / FAS Data Blocks (PP: cont '1' + cont '2' WAAS channel)
                 elif sec == "P" and sub2 == "P":
@@ -383,25 +718,147 @@ def ingest_cifp_zip(
                         "name": name,
                     })
 
-    # Resolve procedure leg fix coordinates
-    proc_rows: list[tuple] = []
-    for rec in proc_raw:
-        (
-            area, arpt, ptype, pid, rtype, trans, seq,
-            fix_id, fix_reg, path_term, turn_dir,
-            alt_desc, alt1, alt2, speed, is_ma,
-        ) = rec
-        pt = (
-            fix_coords.get((arpt, fix_reg, fix_id))
-            or fix_coords.get(("", fix_reg, fix_id))
-            or fix_coords_fallback.get((fix_reg, fix_id))
+    # Helper: strict section-qualified coordinate resolver (never fabricates coordinates!)
+    def _resolve_point(arpt: str, sec2: str, region: str, ident: str) -> tuple[float, float] | None:
+        if not ident:
+            return None
+        if sec2:
+            # Prefer exact section + airport + region + ident, then section + global + region + ident
+            pt = (
+                fix_by_sec.get((sec2, arpt, region, ident))
+                or fix_by_sec.get((sec2, "", region, ident))
+            )
+            if pt is not None:
+                return pt
+            # For section-qualified references (e.g. 'EA' WEAKS deleted in 2613 or 'DB' CMY decommissioned),
+            # do NOT fall back across unrelated sections! Only allow airport-local PC/HC or PN/DB alias if empty.
+            return None
+        # Only when section code is genuinely blank in CIFP (e.g. legacy synthetic or PGSN Q07-Z SN)
+        return (
+            fix_by_arpt_reg.get((arpt, region, ident))
+            or fix_by_arpt_reg.get(("", region, ident))
+            or fix_by_reg.get((region, ident))
         )
-        flat, flon = pt if pt else (None, None)
-        proc_rows.append((
-            area, arpt, ptype, pid, rtype, trans, seq,
-            fix_id, fix_reg, path_term, turn_dir,
-            alt_desc, alt1, alt2, speed, is_ma, flat, flon, source_id,
-        ))
+
+    def _resolve_navaid(
+        arpt: str, sec2: str, region: str, ident: str
+    ) -> tuple[tuple[float, float] | None, tuple[float, float] | None, str]:
+        """Resolve recommended navaid -> (vor_or_loc_pt, dme_pt_if_present, resolved_sec2)."""
+        if not ident:
+            return None, None, sec2
+        if sec2:
+            pt = fix_by_sec.get((sec2, arpt, region, ident)) or fix_by_sec.get((sec2, "", region, ident))
+            dme = nav_dme_by_sec.get((sec2, arpt, region, ident)) or nav_dme_by_sec.get((sec2, "", region, ident))
+            return pt, dme, sec2
+        # Blank rec_navaid_sec (e.g., FAA CIFP PGSN Q07-Z FA leg referencing Saipan NDB 'SN' 'PG'):
+        # Resolve only if unambiguous within (region, ident) across navaid/localizer records!
+        cands = nav_by_reg_fallback.get((region, ident), [])
+        if len(cands) == 1:
+            r_sec, r_pt, r_dme = cands[0]
+            return r_pt, r_dme, r_sec
+        return None, None, sec2
+
+    # Group procedure legs by (airport, proc_type, proc_id, route_type, transition_id)
+    # and sort by seq_no to compute stateful `is_missed_approach` per ARINC 424-18 §5.17!
+    grouped_legs: dict[tuple[str, str, str, str, str], list[dict[str, Any]]] = defaultdict(list)
+    for rec in proc_raw:
+        gkey = (rec["arpt"], rec["ptype"], rec["pid"], rec["rtype"], rec["trans"])
+        grouped_legs[gkey].append(rec)
+
+    proc_rows: list[tuple] = []
+    anomalies: list[tuple] = []
+
+    for gkey in sorted(grouped_legs.keys()):
+        legs = sorted(grouped_legs[gkey], key=lambda r: (r["seq"], r["cifp_rec_no"] or 0))
+        in_missed = False
+        for rec in legs:
+            wp_desc = rec["wp_desc"]
+            # ARINC 424-18 §5.17:
+            #   col 42 (wp_desc[2]) == 'M' -> First Leg of Missed Approach (this leg IS missed approach)
+            #   col 43 (wp_desc[3]) == 'M' -> Missed Approach Point / MAPt (final leg of Final Approach;
+            #                                 subsequent legs are missed approach!)
+            if len(wp_desc) >= 3 and wp_desc[2] == "M":
+                in_missed = True
+            is_ma = 1 if in_missed else 0
+            if len(wp_desc) >= 4 and wp_desc[3] == "M":
+                in_missed = True
+
+            arpt = rec["arpt"]
+            fix_id = rec["fix_id"]
+            fix_reg = rec["fix_reg"]
+            fix_sec = rec["fix_sec"]
+            fix_pt = _resolve_point(arpt, fix_sec, fix_reg, fix_id)
+            if fix_id and fix_pt is None:
+                anomalies.append((
+                    "WARNING",
+                    "MISSING_PROCEDURE_FIX",
+                    f"{arpt}:{rec['ptype']}:{rec['pid']}:{rec['trans']}:{rec['seq']}:{fix_id}",
+                    source_id,
+                    "",
+                    f"Procedure leg references unresolved fix {fix_id!r} (sec={fix_sec!r}, reg={fix_reg!r}); coordinates left NULL.",
+                    None,
+                ))
+
+            rec_nav = rec["rec_nav"]
+            rec_nav_reg = rec["rec_nav_reg"]
+            rec_nav_sec = rec["rec_nav_sec"]
+            nav_pt, nav_dme_pt, resolved_nav_sec = _resolve_navaid(arpt, rec_nav_sec, rec_nav_reg, rec_nav)
+            if rec_nav and nav_pt is None:
+                anomalies.append((
+                    "WARNING",
+                    "MISSING_PROCEDURE_NAVAID",
+                    f"{arpt}:{rec['ptype']}:{rec['pid']}:{rec['trans']}:{rec['seq']}:{rec_nav}",
+                    source_id,
+                    "",
+                    f"Procedure leg references unresolved navaid {rec_nav!r} (sec={rec_nav_sec!r}, reg={rec_nav_reg!r}).",
+                    None,
+                ))
+
+            ctr_fix = rec["ctr_fix"]
+            ctr_reg = rec["ctr_reg"]
+            ctr_sec = rec["ctr_sec"]
+            ctr_pt = _resolve_point(arpt, ctr_sec, ctr_reg, ctr_fix)
+            if rec["path_term"] == "RF" and ctr_fix and ctr_pt is None:
+                anomalies.append((
+                    "WARNING",
+                    "MISSING_RF_CENTER_FIX",
+                    f"{arpt}:{rec['ptype']}:{rec['pid']}:{rec['trans']}:{rec['seq']}:{ctr_fix}",
+                    source_id,
+                    "",
+                    f"RF leg references unresolved arc center fix {ctr_fix!r} (sec={ctr_sec!r}, reg={ctr_reg!r}).",
+                    None,
+                ))
+
+            lkey = (arpt, rec["ptype"], rec["pid"], rec["rtype"], rec["trans"], rec["seq"])
+            los_flags = los_by_leg_key.get(lkey, "")
+
+            proc_rows.append((
+                rec["area"], arpt, rec["ptype"], rec["pid"], rec["rtype"], rec["trans"],
+                rec["seq"], fix_id, fix_reg, rec["path_term"], rec["turn_dir"],
+                rec["alt_desc"], rec["alt1_ft"], rec["alt2_ft"], rec["speed_kt"],
+                is_ma,
+                fix_pt[0] if fix_pt else None,
+                fix_pt[1] if fix_pt else None,
+                source_id,
+                # Schema v2 additive fields
+                fix_sec, wp_desc, rec["is_flyover"], rec["is_end_of_route"], rec["fix_role"],
+                rec["turn_dir_valid"], rec["rnp_nm"],
+                rec_nav, rec_nav_reg, resolved_nav_sec,
+                rec["arc_radius_nm"], rec["theta_deg"], rec["rho_nm"],
+                rec["course_deg"], rec["course_is_true"],
+                rec["route_dist_nm"], rec["hold_time_min"],
+                rec["alt1_ref"], rec["alt2_ref"], rec["trans_alt_ft"],
+                rec["speed_desc"], rec["vpa_deg"],
+                ctr_fix, ctr_reg, ctr_sec,
+                ctr_pt[0] if ctr_pt else None,
+                ctr_pt[1] if ctr_pt else None,
+                nav_pt[0] if nav_pt else None,
+                nav_pt[1] if nav_pt else None,
+                nav_dme_pt[0] if nav_dme_pt else None,
+                nav_dme_pt[1] if nav_dme_pt else None,
+                rec["route_qual1"], rec["route_qual2"], los_flags,
+                rec["cifp_rec_no"], rec["cifp_cyc_date"],
+            ))
 
     # Build airspace volume polygons from grouped CIFP UR/UC segments
     asp_rows: list[tuple] = []
@@ -445,19 +902,32 @@ def ingest_cifp_zip(
 
     # Deterministic sorting & bulk inserts
     nav_rows.sort(key=lambda x: (x[1], x[3], x[2], x[6], x[7]))
+    loc_rows.sort(key=lambda x: (x[1], x[6], x[3], x[7], x[8]))
     wp_rows.sort(key=lambda x: (x[1], x[2], x[4], x[3], x[6], x[7]))
     awy_rows.sort(key=lambda x: (x[1], x[2], x[3]))
-    proc_rows.sort(key=lambda x: (x[1], x[2], x[3], x[5], x[6]))
+    proc_rows.sort(key=lambda x: (x[1], x[2], x[3], x[4], x[5], x[6], x[53] or 0))
     fas_rows.sort(key=lambda x: (x[1], x[2], x[3], x[4] or 0))
     asp_rows.sort(key=lambda x: x[0])
+    anomalies.sort(key=lambda x: (x[1], x[2]))
 
     conn.executemany(
         """INSERT INTO navaids (
             area_code, nav_kind, ident, icao_region, freq_khz_or_10khz,
-            nav_class, lat_deg, lon_deg, mag_var_deg, name, source_id
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?)""",
+            nav_class, lat_deg, lon_deg, mag_var_deg, name, source_id,
+            dme_lat_deg, dme_lon_deg, dme_elev_ft, station_decl_deg, dme_bias_nm
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         nav_rows,
     )
+    if loc_rows:
+        conn.executemany(
+            """INSERT INTO localizers (
+                area_code, airport_id, icao_region, loc_ident, category, freq_10khz,
+                runway_id, loc_lat_deg, loc_lon_deg, loc_bearing_deg, loc_bearing_is_true,
+                gs_lat_deg, gs_lon_deg, loc_width_deg, gs_angle_deg,
+                station_decl_deg, gs_elev_ft, tch_ft, source_id
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            loc_rows,
+        )
     conn.executemany(
         """INSERT INTO waypoints (
             area_code, wp_scope, airport_id, ident, icao_region,
@@ -477,8 +947,26 @@ def ingest_cifp_zip(
             area_code, airport_id, proc_type, proc_id, route_type, transition_id,
             seq_no, fix_ident, fix_region, path_term, turn_dir,
             alt_desc, alt1_ft, alt2_ft, speed_kt, is_missed_approach,
-            fix_lat_deg, fix_lon_deg, source_id
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            fix_lat_deg, fix_lon_deg, source_id,
+            fix_sec, wp_desc, is_flyover, is_end_of_route, fix_role,
+            turn_dir_valid, rnp_nm,
+            rec_navaid, rec_navaid_region, rec_navaid_sec,
+            arc_radius_nm, theta_deg, rho_nm,
+            course_deg, course_is_true,
+            route_dist_nm, hold_time_min,
+            alt1_ref, alt2_ref, trans_alt_ft,
+            speed_desc, vpa_deg,
+            center_fix, center_fix_region, center_fix_sec,
+            center_fix_lat_deg, center_fix_lon_deg,
+            rec_navaid_lat_deg, rec_navaid_lon_deg,
+            rec_navaid_dme_lat_deg, rec_navaid_dme_lon_deg,
+            route_qual1, route_qual2, los_flags,
+            cifp_record_no, cifp_cycle_date
+        ) VALUES (
+            ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+            ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+            ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+        )""",
         proc_rows,
     )
     conn.executemany(
@@ -498,11 +986,19 @@ def ingest_cifp_zip(
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             asp_rows,
         )
+    if anomalies:
+        conn.executemany(
+            """INSERT INTO data_anomalies (
+                severity, category, entity_key, source_a, source_b, description, metric_value
+            ) VALUES (?,?,?,?,?,?,?)""",
+            anomalies,
+        )
     conn.commit()
 
     return (
         {
             "navaids": len(nav_rows),
+            "localizers": len(loc_rows),
             "waypoints": len(wp_rows),
             "airways": len(awy_rows),
             "procedure_legs": len(proc_rows),

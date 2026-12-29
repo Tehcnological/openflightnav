@@ -24,3 +24,10 @@ THIRD-PARTY DATA & SCIENTIFIC MODEL ATTRIBUTIONS:
    Shapefiles, FAA ADDS Boundary/SUA layers, and FAA Digital Obstacle File (DOF).
    Works of the United States Government are in the public domain in the
    United States pursuant to 17 U.S.C. § 105.
+
+3. WGS84 Ellipsoidal Geodesic Algorithm (Karney 2013)
+   Module: src/openflightnav/_geodesic.py
+   Mathematical formulation and 6th-order series expansions derived from:
+   C. F. F. Karney, "Algorithms for geodesics," Journal of Geodesy,
+   87(1), 43–55 (2013), doi:10.1007/s00190-012-0578-z (consistent with the
+   MIT-licensed GeographicLib reference formulation).

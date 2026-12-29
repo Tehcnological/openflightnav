@@ -5,15 +5,26 @@ import struct
 from pathlib import Path
 
 from openflightnav.geo import (
+    METERS_PER_NM,
     build_runway_polygon,
     destination_point,
     enu_to_ego_frame,
     enu_to_runway_frame,
+    geodesic_arc_points,
+    geodesic_direct,
+    geodesic_distance_m,
+    geodesic_distance_nm,
+    geodesic_interpolate,
+    geodesic_inverse,
+    geodesic_ray_circle_intersection,
+    geodesic_ray_intersection,
     geodetic_to_enu,
+    geometry_bbox,
     haversine_m,
     haversine_nm,
     initial_bearing_deg,
     point_in_geojson_geometry,
+    split_antimeridian_linestring,
 )
 from openflightnav.magnetic import IGRFModel
 from openflightnav.terrain import SrtmHgtTerrainProvider
@@ -110,3 +121,76 @@ def test_terrain_hgt_bilinear_and_missingness(tmp_path: Path) -> None:
     assert s_ok.elev_ft_msl is not None
     assert abs(s_ok.elev_ft_msl - (500.0 / 0.3048)) < 0.2
     assert haversine_m(33.5, -112.5, 33.5, -112.5) == 0.0
+
+
+def test_wgs84_karney_direct_inverse_roundtrip_and_extremes() -> None:
+    """Verify sub-millimeter WGS84 direct/inverse roundtrip across latitudes, poles, and antimeridian."""
+    cases = [
+        (33.6883, -112.0826, 90.0, 10.0 * METERS_PER_NM),
+        (39.8561, -104.6737, 213.4, 5.0 * METERS_PER_NM),
+        (71.2854, -156.7660, 42.5, 16.0 * METERS_PER_NM),
+        (52.7123, 179.5000, 88.2, 100.0 * METERS_PER_NM),
+        (0.0, -179.0, 90.0, 500.0 * METERS_PER_NM),
+        (-33.8688, 151.2093, 225.7, 250.0 * METERS_PER_NM),
+        (89.5, 45.0, 10.0, 120_000.0),
+    ]
+    for lat1, lon1, az1, dist_m in cases:
+        lat2, lon2, az2 = geodesic_direct(lat1, lon1, az1, dist_m)
+        s_inv, az1_inv, az2_inv = geodesic_inverse(lat1, lon1, lat2, lon2)
+        assert abs(s_inv - dist_m) < 1e-4, f"Distance roundtrip error {abs(s_inv - dist_m)} m"
+        assert abs(((az1_inv - az1 + 180.0) % 360.0) - 180.0) < 1e-6
+        assert abs(((az2_inv - az2 + 180.0) % 360.0) - 180.0) < 1e-6
+        # Clairaut constant on WGS84 ellipsoid: cos(beta) * sin(az) is invariant along a geodesic!
+        f1 = 1.0 - 1.0 / 298.257223563
+        b1 = math.atan(f1 * math.tan(math.radians(lat1)))
+        b2 = math.atan(f1 * math.tan(math.radians(lat2)))
+        c1 = math.cos(b1) * math.sin(math.radians(az1))
+        c2 = math.cos(b2) * math.sin(math.radians(az2))
+        assert abs(c1 - c2) < 1e-11
+
+    # Exact coincident point & polar meridian (WGS84 quarter-meridian = 10,001,965.7293 m)
+    assert geodesic_inverse(40.0, -105.0, 40.0, -105.0) == (0.0, 0.0, 0.0)
+    q_merid, _, _ = geodesic_inverse(0.0, 0.0, 90.0, 0.0)
+    assert abs(q_merid - 10_001_965.7293) < 0.001
+    assert abs(geodesic_distance_nm(0.0, 0.0, 90.0, 0.0) - 10_001_965.7293 / METERS_PER_NM) < 1e-6
+
+
+def test_wgs84_arc_intersections_and_antimeridian_split() -> None:
+    """Verify constant-radius WGS84 arcs, ray-ray/ray-circle intersections, and antimeridian splits."""
+    # 1. Constant-radius WGS84 arc at 71°N Barrow (16 NM radius)
+    c_lat, c_lon = 71.2854, -156.7660
+    r_m = 16.0 * METERS_PER_NM
+    pts, sweep = geodesic_arc_points(c_lat, c_lon, r_m, 350.0, 90.0, "R", max_sagitta_m=1.0)
+    assert abs(sweep - 100.0) < 1e-9
+    assert len(pts) >= 50
+    for plat, plon in pts:
+        assert abs(geodesic_distance_m(c_lat, c_lon, plat, plon) - r_m) < 1e-3
+
+    # 2. Ray-ray intersection on WGS84 ellipsoid
+    ix = geodesic_ray_intersection(39.80, -104.80, 45.0, 39.80, -104.50, 315.0)
+    assert ix is not None
+    la_i, lo_i, s1, s2 = ix
+    p1 = geodesic_direct(39.80, -104.80, 45.0, s1)
+    p2 = geodesic_direct(39.80, -104.50, 315.0, s2)
+    assert geodesic_distance_m(la_i, lo_i, p1[0], p1[1]) < 1e-3
+    assert geodesic_distance_m(la_i, lo_i, p2[0], p2[1]) < 1e-3
+    # Parallel rays return None
+    assert geodesic_ray_intersection(39.80, -104.80, 90.0, 39.90, -104.80, 90.0) is None
+
+    # 3. Ray-circle intersection (2 roots: entering & exiting 10 NM DME circle)
+    roots = geodesic_ray_circle_intersection(39.80, -105.00, 90.0, 39.85, -104.65, 10.0 * METERS_PER_NM)
+    assert len(roots) == 2
+    assert roots[0][2] < roots[1][2]
+    for la_c, lo_c, _ in roots:
+        assert abs(geodesic_distance_m(la_c, lo_c, 39.85, -104.65) - 10.0 * METERS_PER_NM) < 1e-3
+
+    # 4. Geodesic interpolation + antimeridian split
+    anti_pts = geodesic_interpolate(52.7, 179.5, 52.7, -179.5, max_sagitta_m=1.0)
+    assert len(anti_pts) >= 4
+    gj = split_antimeridian_linestring(anti_pts)
+    assert gj["type"] == "MultiLineString"
+    assert len(gj["coordinates"]) == 2
+    assert gj["coordinates"][0][-1][0] == 180.0
+    assert gj["coordinates"][1][0][0] == -180.0
+    bbox = geometry_bbox(anti_pts)
+    assert bbox[0] <= 52.7 <= bbox[1]

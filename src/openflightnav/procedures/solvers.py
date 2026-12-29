@@ -183,7 +183,7 @@ def _build_racetrack_wgs84(
     az_c1_to_out = wrap_heading_deg(az_c1_to_fix + 180.0)
     arc1_pts, _ = geodesic_arc_points(
         c1_lat, c1_lon, turn_radius_m, az_c1_to_fix, az_c1_to_out, td,
-        max_step_deg=5.0, max_sagitta_m=MAX_SAGITTA_M,
+        max_step_deg=10.0, max_sagitta_m=10.0,
         start_point=(fix_lat, fix_lon),
     )
     out_start_lat, out_start_lon = arc1_pts[-1]
@@ -192,7 +192,7 @@ def _build_racetrack_wgs84(
     out_end_lat, out_end_lon, out_end_az = geodesic_direct(
         out_start_lat, out_start_lon, outbound_az, leg_dist_m
     )
-    out_pts = geodesic_interpolate(out_start_lat, out_start_lon, out_end_lat, out_end_lon, max_sagitta_m=MAX_SAGITTA_M)
+    out_pts = geodesic_interpolate(out_start_lat, out_start_lon, out_end_lat, out_end_lon, max_sagitta_m=5.0)
 
     # Center 2: offset from outbound end back toward inbound course
     perp2_az = wrap_heading_deg(out_end_az + side_sign * 90.0)
@@ -201,13 +201,13 @@ def _build_racetrack_wgs84(
     az_c2_to_in_start = wrap_heading_deg(az_c2_to_out_end + 180.0)
     arc2_pts, _ = geodesic_arc_points(
         c2_lat, c2_lon, turn_radius_m, az_c2_to_out_end, az_c2_to_in_start, td,
-        max_step_deg=5.0, max_sagitta_m=MAX_SAGITTA_M,
+        max_step_deg=10.0, max_sagitta_m=10.0,
         start_point=(out_end_lat, out_end_lon),
     )
     in_start_lat, in_start_lon = arc2_pts[-1]
 
     # Inbound leg back to holding fix
-    in_pts = geodesic_interpolate(in_start_lat, in_start_lon, fix_lat, fix_lon, max_sagitta_m=MAX_SAGITTA_M)
+    in_pts = geodesic_interpolate(in_start_lat, in_start_lon, fix_lat, fix_lon, max_sagitta_m=5.0)
 
     pts = arc1_pts + out_pts[1:] + arc2_pts[1:] + in_pts[1:]
     total_len = 2.0 * math.pi * turn_radius_m + 2.0 * leg_dist_m
@@ -299,9 +299,10 @@ def _build_solved_leg(
     assumptions: dict[str, Any] | None = None,
     anoms: list[tuple[str, str, str, str, float | None]] | None = None,
 ) -> SolvedLeg:
-    p_out = dict(params)
-    if extra_params:
-        p_out.update(extra_params)
+    # On RESOLVED legs, avoid duplicating columns already stored on `procedure_legs`
+    # (joined 1:1 via leg_id); on CONDITIONAL / RESOLVED_NOMINAL / non-resolved legs,
+    # preserve full structured parameters so visualizers work standalone without joins.
+    p_out = dict(extra_params or {}) if status == GeometryStatus.RESOLVED else {**params, **(extra_params or {})}
 
     # Enforce non-fabrication invariant at construction time
     geom_str: str | None = None

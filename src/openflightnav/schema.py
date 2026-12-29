@@ -422,7 +422,6 @@ CREATE INDEX idx_awy_route ON airways(route_id, seq_no);
 CREATE INDEX idx_proc_arpt ON procedure_legs(airport_id, proc_type, proc_id, seq_no);
 CREATE INDEX idx_pgeom_arpt ON procedure_leg_geometries(airport_id, proc_type, proc_id, route_type, transition_id, seq_no);
 CREATE INDEX idx_pgeom_status ON procedure_leg_geometries(geom_status);
-CREATE INDEX idx_pgeom_uid ON procedure_leg_geometries(leg_uid);
 CREATE INDEX idx_fas_arpt ON fas_blocks(airport_id);
 CREATE INDEX idx_asp_class ON airspace_volumes(airspace_class);
 CREATE INDEX idx_asp_kind ON airspace_volumes(airspace_kind);

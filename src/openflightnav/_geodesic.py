@@ -215,6 +215,29 @@ def _c3f(eps: float) -> list[float]:
     return c
 
 
+def _sin_cos_series_6(sinx: float, cosx: float, c1: float, c2: float, c3: float, c4: float, c5: float, c6: float) -> float:
+    """Allocation-free Clenshaw summation for sum_{k=1..6} c_k * sin(2*k*x)."""
+    ar = 2.0 * (cosx - sinx) * (cosx + sinx)
+    y0 = c6
+    y1 = ar * y0 + c5
+    y0 = ar * y1 - y0 + c4
+    y1 = ar * y0 - y1 + c3
+    y0 = ar * y1 - y0 + c2
+    y1 = ar * y0 - y1 + c1
+    return 2.0 * sinx * cosx * y1
+
+
+def _sin_cos_series_5(sinx: float, cosx: float, c1: float, c2: float, c3: float, c4: float, c5: float) -> float:
+    """Allocation-free Clenshaw summation for sum_{k=1..5} c_k * sin(2*k*x)."""
+    ar = 2.0 * (cosx - sinx) * (cosx + sinx)
+    y0 = c5
+    y1 = ar * y0 + c4
+    y0 = ar * y1 - y0 + c3
+    y1 = ar * y0 - y1 + c2
+    y0 = ar * y1 - y0 + c1
+    return 2.0 * sinx * cosx * y0
+
+
 def _sin_cos_series(sinp: bool, sinx: float, cosx: float, c: list[float]) -> float:
     """Clenshaw summation for sum_{k=1..n} c[k] * sin(2*k*x) (or cos((2*k-1)*x))."""
     k = len(c) - 1
@@ -356,13 +379,37 @@ def geodesic_direct_wgs84(
 
     k2 = calp0 * calp0 * WGS84_EP2
     eps = k2 / (2.0 * (1.0 + math.sqrt(1.0 + k2)) + k2)
-    a1m1 = _a1m1f(eps)
-    c1a = _c1f(eps)
-    c1pa = _c1pf(eps)
-    a3c = -WGS84_F * salp0 * _a3f(eps)
-    c3a = _c3f(eps)
+    e = eps
+    e2 = e * e
+    e3 = e2 * e
+    e4 = e2 * e2
+    e5 = e4 * e
+    e6 = e4 * e2
+    a1m1 = ((e2 * (e2 * (e2 + 4.0) + 64.0)) / 256.0 + e) / (1.0 - e)
 
-    b11 = _sin_cos_series(True, ssig1, csig1, c1a)
+    c1_1 = -0.5 * e + 0.1875 * e3 - 0.03125 * e5
+    c1_2 = -0.0625 * e2 + 0.03125 * e4 - (9.0 / 2048.0) * e6
+    c1_3 = -(1.0 / 48.0) * e3 + (3.0 / 256.0) * e5
+    c1_4 = -(5.0 / 512.0) * e4 + (3.0 / 512.0) * e6
+    c1_5 = -(7.0 / 1280.0) * e5
+    c1_6 = -(7.0 / 2048.0) * e6
+
+    c1p_1 = 0.5 * e - (9.0 / 32.0) * e3 + (205.0 / 1536.0) * e5
+    c1p_2 = 0.3125 * e2 - (37.0 / 96.0) * e4 + (1335.0 / 4096.0) * e6
+    c1p_3 = (29.0 / 96.0) * e3 - (75.0 / 128.0) * e5
+    c1p_4 = (539.0 / 1536.0) * e4 - (2391.0 / 2560.0) * e6
+    c1p_5 = (3467.0 / 7680.0) * e5
+    c1p_6 = (38081.0 / 61440.0) * e6
+
+    a3c = -WGS84_F * salp0 * _a3f(e)
+    c3x = _C3X
+    c3_1 = e * ((((c3x[0] * e + c3x[1]) * e + c3x[2]) * e + c3x[3]) * e + c3x[4])
+    c3_2 = e2 * (((c3x[5] * e + c3x[6]) * e + c3x[7]) * e + c3x[8])
+    c3_3 = e3 * ((c3x[9] * e + c3x[10]) * e + c3x[11])
+    c3_4 = e4 * (c3x[12] * e + c3x[13])
+    c3_5 = e5 * c3x[14]
+
+    b11 = _sin_cos_series_6(ssig1, csig1, c1_1, c1_2, c1_3, c1_4, c1_5, c1_6)
     s_b11 = math.sin(b11)
     c_b11 = math.cos(b11)
     stau1 = ssig1 * c_b11 + csig1 * s_b11
@@ -371,11 +418,10 @@ def geodesic_direct_wgs84(
     tau12 = s12 / (WGS84_B * (1.0 + a1m1))
     s_t12 = math.sin(tau12)
     c_t12 = math.cos(tau12)
-    b12 = -_sin_cos_series(
-        True,
+    b12 = -_sin_cos_series_6(
         stau1 * c_t12 + ctau1 * s_t12,
         ctau1 * c_t12 - stau1 * s_t12,
-        c1pa,
+        c1p_1, c1p_2, c1p_3, c1p_4, c1p_5, c1p_6,
     )
     sig12 = tau12 - (b12 - b11)
     ssig12 = math.sin(sig12)
@@ -400,7 +446,6 @@ def geodesic_direct_wgs84(
     # Handle multiple wraps for very long distances (> pi)
     if abs(sig12) > 0.5 * math.pi:
         omg12_approx = math.atan2(somg2, comg2) - math.atan2(somg1, comg1)
-        # Keep omg12 consistent with sign of sig12 and salp0
         if salp0 != 0.0:
             est = sig12 * math.copysign(1.0, salp0)
             k_wrap = round((est - omg12) / (2.0 * math.pi))
@@ -408,8 +453,8 @@ def geodesic_direct_wgs84(
         else:
             omg12 = omg12_approx
 
-    b31 = _sin_cos_series(True, ssig1, csig1, c3a)
-    b32 = _sin_cos_series(True, ssig2, csig2, c3a)
+    b31 = _sin_cos_series_5(ssig1, csig1, c3_1, c3_2, c3_3, c3_4, c3_5)
+    b32 = _sin_cos_series_5(ssig2, csig2, c3_1, c3_2, c3_3, c3_4, c3_5)
     lam12 = omg12 + a3c * (sig12 + (b32 - b31))
     lon2 = _ang_normalize(lon1 + math.degrees(lam12))
     az2 = _atan2d(salp2, calp2) % 360.0

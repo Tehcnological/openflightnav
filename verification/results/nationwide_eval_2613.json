@@ -1,0 +1,253 @@
+{
+  "airac_cycle": "2613",
+  "schema_version": "2.0.0",
+  "db_path": "cache\\out_v2\\openflightnav_2613.sqlite",
+  "db_size_bytes": 658145280,
+  "db_sha256": "414b9a3fbc17af7eff663fd4f41b6f0c4e64128cde9ef125e3e128bf88a698e1",
+  "totals": {
+    "airports_with_procedures": 3072,
+    "procedures": 14331,
+    "procedure_legs": 201518,
+    "procedure_leg_geometries": 201518,
+    "missed_approach_legs": 32740,
+    "localizers_ingested": 1279,
+    "split_vor_dme_navaids": 57,
+    "high_latitude_legs_ge_60deg": 3829,
+    "antimeridian_multilinestring_legs": 2,
+    "silent_trajectory_fabrications": 0,
+    "unsupported_legs": 0
+  },
+  "status_totals": {
+    "AMBIGUOUS": 2,
+    "CONDITIONAL": 32615,
+    "MISSING_REQUIRED_DATA": 3,
+    "RESOLVED": 156257,
+    "RESOLVED_NOMINAL": 12641
+  },
+  "by_path_terminator": {
+    "AF": {
+      "total": 1175,
+      "RESOLVED": 1175
+    },
+    "CA": {
+      "total": 9590,
+      "CONDITIONAL": 9590
+    },
+    "CD": {
+      "total": 5,
+      "RESOLVED": 5
+    },
+    "CF": {
+      "total": 12666,
+      "RESOLVED": 12666
+    },
+    "CI": {
+      "total": 16,
+      "AMBIGUOUS": 2,
+      "CONDITIONAL": 4,
+      "RESOLVED": 10
+    },
+    "DF": {
+      "total": 9915,
+      "CONDITIONAL": 9477,
+      "RESOLVED": 438
+    },
+    "FA": {
+      "total": 63,
+      "CONDITIONAL": 63
+    },
+    "FC": {
+      "total": 599,
+      "RESOLVED": 599
+    },
+    "FM": {
+      "total": 1838,
+      "CONDITIONAL": 1838
+    },
+    "HA": {
+      "total": 79,
+      "CONDITIONAL": 79
+    },
+    "HF": {
+      "total": 6688,
+      "CONDITIONAL": 1305,
+      "RESOLVED_NOMINAL": 5383
+    },
+    "HM": {
+      "total": 10147,
+      "CONDITIONAL": 2889,
+      "RESOLVED_NOMINAL": 7258
+    },
+    "IF": {
+      "total": 44061,
+      "MISSING_REQUIRED_DATA": 3,
+      "RESOLVED": 44058
+    },
+    "PI": {
+      "total": 985,
+      "CONDITIONAL": 985
+    },
+    "RF": {
+      "total": 1462,
+      "RESOLVED": 1462
+    },
+    "TF": {
+      "total": 95847,
+      "CONDITIONAL": 3,
+      "RESOLVED": 95844
+    },
+    "VA": {
+      "total": 2062,
+      "CONDITIONAL": 2062
+    },
+    "VD": {
+      "total": 66,
+      "CONDITIONAL": 66
+    },
+    "VI": {
+      "total": 2485,
+      "CONDITIONAL": 2485
+    },
+    "VM": {
+      "total": 1739,
+      "CONDITIONAL": 1739
+    },
+    "VR": {
+      "total": 30,
+      "CONDITIONAL": 30
+    }
+  },
+  "mag_var_source_distribution": {
+    "CIFP_AIRPORT_MAGVAR": 36812,
+    "LOC_STATION_DECL": 9955,
+    "NAVAID_STATION_DECL": 8746,
+    "UNAVAILABLE": 146005
+  },
+  "rf_geometry_metrics": {
+    "count": 1462,
+    "start_end_radius_diff_m": {
+      "median": 0.092,
+      "p95": 0.313,
+      "p99": 0.826,
+      "max": 70.671
+    },
+    "vs_published_radius_m": {
+      "median": 0.64,
+      "p95": 8.156,
+      "p99": 9.134,
+      "max": 33.271
+    }
+  },
+  "af_dme_antenna_distribution": {
+    "DME_COLLOCATED": 1044,
+    "DME_SPLIT": 125,
+    "NAVAID_PRIMARY": 6
+  },
+  "transition_continuity_m": {
+    "pairs_checked": 95726,
+    "median": 0.0,
+    "p99": 0.0,
+    "max": 0.0
+  },
+  "cf_course_alignment_diff_deg": {
+    "count": 12660,
+    "median": 0.0998,
+    "p95": 0.6676
+  },
+  "anomaly_counts": {
+    "MISSING_PROCEDURE_FIX": 3,
+    "RF_RADIUS_ASYMMETRY": 6
+  },
+  "missing_procedure_fixes": [
+    {
+      "entity_key": "KAVL:IAP:I17:WEAKS:10:WEAKS",
+      "description": "Procedure leg references unresolved fix 'WEAKS' (sec='EA', reg='K7'); coordinates left NULL."
+    },
+    {
+      "entity_key": "KAVL:IAP:L17:WEAKS:10:WEAKS",
+      "description": "Procedure leg references unresolved fix 'WEAKS' (sec='EA', reg='K7'); coordinates left NULL."
+    },
+    {
+      "entity_key": "KDAF:IAP:R36:CMY:10:CMY",
+      "description": "Procedure leg references unresolved fix 'CMY' (sec='DB', reg='K5'); coordinates left NULL."
+    }
+  ],
+  "holdout_airports": {
+    "KDEN": {
+      "procedures": 81,
+      "localizers": 12,
+      "legs_total": 2322,
+      "status_counts": {
+        "CONDITIONAL": 368,
+        "RESOLVED": 1932,
+        "RESOLVED_NOMINAL": 22
+      }
+    },
+    "KDVT": {
+      "procedures": 17,
+      "localizers": 0,
+      "legs_total": 178,
+      "status_counts": {
+        "CONDITIONAL": 15,
+        "RESOLVED": 157,
+        "RESOLVED_NOMINAL": 6
+      }
+    },
+    "KASE": {
+      "procedures": 8,
+      "localizers": 0,
+      "legs_total": 117,
+      "status_counts": {
+        "CONDITIONAL": 12,
+        "RESOLVED": 103,
+        "RESOLVED_NOMINAL": 2
+      }
+    },
+    "PABR": {
+      "procedures": 6,
+      "localizers": 1,
+      "legs_total": 75,
+      "status_counts": {
+        "CONDITIONAL": 20,
+        "RESOLVED": 51,
+        "RESOLVED_NOMINAL": 4
+      }
+    },
+    "PADK": {
+      "procedures": 7,
+      "localizers": 1,
+      "legs_total": 70,
+      "status_counts": {
+        "CONDITIONAL": 8,
+        "RESOLVED": 60,
+        "RESOLVED_NOMINAL": 2
+      }
+    },
+    "PASY": {
+      "procedures": 0,
+      "localizers": 0,
+      "legs_total": 0,
+      "status_counts": {}
+    },
+    "KSEA": {
+      "procedures": 37,
+      "localizers": 6,
+      "legs_total": 706,
+      "status_counts": {
+        "CONDITIONAL": 129,
+        "RESOLVED": 565,
+        "RESOLVED_NOMINAL": 12
+      }
+    },
+    "KJFK": {
+      "procedures": 30,
+      "localizers": 7,
+      "legs_total": 390,
+      "status_counts": {
+        "CONDITIONAL": 70,
+        "RESOLVED": 312,
+        "RESOLVED_NOMINAL": 8
+      }
+    }
+  }
+}

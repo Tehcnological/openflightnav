@@ -1,0 +1,55 @@
+{
+  "pathway": "ArcGIS_Pro_Aviation_Charting",
+  "arcgis_version": "3.8.4371",
+  "extension_checkout": "CheckedOut",
+  "ais_template_mode": "SCRATCH_AIS_SCHEMA",
+  "ais_template_installed": false,
+  "comparisons": [
+    {
+      "case": "FC_5NM_SOUTH",
+      "esri_end": [
+        39.9666027,
+        -104.67
+      ],
+      "ofn_end": [
+        39.9666027,
+        -104.67
+      ],
+      "endpoint_diff_m": 0.0,
+      "esri_geodesic_len_m": 9260.0,
+      "ofn_geodesic_len_m": 9260.0,
+      "passed": true
+    },
+    {
+      "case": "AF_DME_ARC_DEN",
+      "esri_mid_radius_m": 17194.0878,
+      "ofn_mid_radius_m": 17194.0917,
+      "radius_diff_m": 0.0039,
+      "passed": true
+    }
+  ],
+  "stub_audit": [
+    {
+      "path_term": "FM",
+      "esri_fabricated_stub_m": 3704.0,
+      "ofn_status": "CONDITIONAL",
+      "ofn_geometry_geojson_is_null": true,
+      "non_fabrication_verified": true
+    },
+    {
+      "path_term": "CA",
+      "esri_fabricated_stub_m": 3704.0,
+      "ofn_status": "CONDITIONAL",
+      "ofn_geometry_geojson_is_null": true,
+      "non_fabrication_verified": true
+    },
+    {
+      "path_term": "VM",
+      "esri_fabricated_stub_m": 3704.0,
+      "ofn_status": "CONDITIONAL",
+      "ofn_geometry_geojson_is_null": true,
+      "non_fabrication_verified": true
+    }
+  ],
+  "all_comparisons_passed": true
+}

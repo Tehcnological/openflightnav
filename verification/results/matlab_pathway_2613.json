@@ -1,0 +1,96 @@
+{
+  "pathway": "MATLAB_R2026b_wgs84Ellipsoid",
+  "db_path": "cache\\out_v2\\openflightnav_2613.sqlite",
+  "total_real_legs_verified": 655,
+  "all_checks_passed": true,
+  "checks": {
+    "endpoint_error_median_m": {
+      "measured": 0.000334,
+      "threshold": 0.05,
+      "passed": true
+    },
+    "endpoint_error_max_m": {
+      "measured": 0.007723,
+      "threshold": 0.5,
+      "passed": true
+    },
+    "lateral_sagitta_max_m": {
+      "measured": 0.999708,
+      "threshold": 1.0,
+      "passed": true
+    },
+    "synthetic_71N_arc_radius_err_m": {
+      "measured": 3e-06,
+      "threshold": 0.01,
+      "passed": true
+    },
+    "synthetic_71N_angular_err_deg": {
+      "measured": 0.0,
+      "threshold": 0.001,
+      "passed": true
+    },
+    "linear_midpoint_geodesic_xtrk_max_m": {
+      "measured": 0.005663,
+      "threshold": 0.05,
+      "passed": true
+    },
+    "hold_racetrack_closure_max_m": {
+      "measured": 0.0,
+      "threshold": 0.05,
+      "passed": true
+    }
+  },
+  "by_path_term": {
+    "AF": {
+      "count": 100,
+      "median_m": 0.001827,
+      "p95_m": 0.007143,
+      "max_m": 0.007723
+    },
+    "CD": {
+      "count": 5,
+      "median_m": 0.000145,
+      "p95_m": 0.000253,
+      "max_m": 0.000253
+    },
+    "CF": {
+      "count": 100,
+      "median_m": 0.000182,
+      "p95_m": 0.000473,
+      "max_m": 0.000502
+    },
+    "CI": {
+      "count": 10,
+      "median_m": 0.000158,
+      "p95_m": 0.000487,
+      "max_m": 0.000487
+    },
+    "DF": {
+      "count": 60,
+      "median_m": 0.000296,
+      "p95_m": 0.000473,
+      "max_m": 0.000484
+    },
+    "FC": {
+      "count": 60,
+      "median_m": 7e-06,
+      "p95_m": 9e-06,
+      "max_m": 1.1e-05
+    },
+    "RF": {
+      "count": 120,
+      "median_m": 0.002731,
+      "p95_m": 0.006015,
+      "max_m": 0.007692
+    },
+    "TF": {
+      "count": 120,
+      "median_m": 0.000216,
+      "p95_m": 0.000471,
+      "max_m": 0.000502
+    }
+  },
+  "linear_azimuth_err_max_deg": 5e-05,
+  "rf_midpoint_radius_err_max_m": 0.007692,
+  "af_midpoint_radius_err_max_m": 0.007723
+}

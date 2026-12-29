@@ -14,6 +14,7 @@ from openflightnav.compiler.downloader import FaaDownloader, faa_urls_for_cycle
 from openflightnav.compiler.pipeline import compile_airac
 from openflightnav.database import NavDatabase
 from openflightnav.magnetic import IGRFModel
+from openflightnav.procedures import export_procedure_geojson
 from openflightnav.validation import validate_database
 
 
@@ -77,6 +78,20 @@ def main(argv: list[str] | None = None) -> int:
     p_geo.add_argument("lon", type=float)
     p_geo.add_argument("--radius-nm", type=float, default=25.0)
     p_geo.add_argument("--output", required=True, help="Output .geojson path")
+
+    # export-procedures
+    p_proc = sub.add_parser("export-procedures", help="Export airport instrument procedure geometry GeoJSON.")
+    p_proc.add_argument("db", help="Path to compiled SQLite database")
+    p_proc.add_argument("--airport", required=True, help="ICAO/FAA airport identifier (e.g. KDEN)")
+    p_proc.add_argument("--type", dest="proc_type", choices=["SID", "STAR", "IAP"], default=None)
+    p_proc.add_argument("--proc-id", default=None, help="Optional specific procedure ID")
+    p_proc.add_argument("--include-3d-z", action="store_true", help="Attach altitude Z coordinates (meters)")
+    p_proc.add_argument(
+        "--include-display-approximations",
+        action="store_true",
+        help="Opt-in separate display approximations layer for conditional legs",
+    )
+    p_proc.add_argument("--output", required=True, help="Output .geojson path")
 
     args = parser.parse_args(argv)
 
@@ -168,6 +183,20 @@ def main(argv: list[str] | None = None) -> int:
             gj = db.export_region_geojson(args.lat, args.lon, radius_nm=args.radius_nm)
         Path(args.output).write_text(json.dumps(gj, indent=2), encoding="utf-8")
         print(f"Exported {len(gj['features'])} GeoJSON features to {args.output}")
+        return 0
+
+    if args.cmd == "export-procedures":
+        with NavDatabase(args.db) as db:
+            gj = export_procedure_geojson(
+                db,
+                args.airport,
+                proc_type=args.proc_type,
+                proc_id=args.proc_id,
+                include_3d_z=args.include_3d_z,
+                include_display_approximations=args.include_display_approximations,
+            )
+        Path(args.output).write_text(json.dumps(gj, indent=2), encoding="utf-8")
+        print(f"Exported {len(gj['features'])} procedure features to {args.output}")
         return 0
 
     return 1

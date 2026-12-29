@@ -19,6 +19,13 @@ from openflightnav.catalog import AiracCatalog
 from openflightnav.compiler.pipeline import BuildReport, compile_airac
 from openflightnav.database import NavDatabase
 from openflightnav.magnetic import IGRFModel
+from openflightnav.procedures import (
+    DisplayProfile,
+    approximate_conditional_leg_display,
+    export_procedure_geojson,
+    export_skycake_procedures,
+    export_webglass_procedures,
+)
 from openflightnav.schema import SCHEMA_VERSION, SUPPORTED_SCHEMA_MAJORS
 from openflightnav.sightline import SightLineAdapter, TrackContext
 from openflightnav.terrain import SrtmHgtTerrainProvider
@@ -75,6 +82,7 @@ __all__ = [
     "DataAnomaly",
     "DataQuality",
     "DisplayApproximation",
+    "DisplayProfile",
     "FasBlock",
     "Frequency",
     "GeometryStatus",
@@ -97,11 +105,15 @@ __all__ = [
     "TrackContext",
     "ValidationResult",
     "Waypoint",
+    "approximate_conditional_leg_display",
     "assess_currency",
     "compile_airac",
     "cycle_for_date",
     "cycle_from_id",
     "cycles_in_year",
+    "export_procedure_geojson",
+    "export_skycake_procedures",
+    "export_webglass_procedures",
     "next_cycle",
     "prev_cycle",
     "validate_database",

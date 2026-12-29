@@ -23,11 +23,12 @@ from openflightnav.compiler.airspace import (
     ingest_adds_airspace_json,
     ingest_class_airspace_shapefile_zip,
 )
-from openflightnav.compiler.cifp import ingest_cifp_zip
+from openflightnav.compiler.cifp import CifpReferenceContext, ingest_cifp_zip
 from openflightnav.compiler.dof import ingest_dof_zip
 from openflightnav.compiler.nasr import ingest_nasr_zip
 from openflightnav.geo import haversine_m
 from openflightnav.magnetic import IGRFModel
+from openflightnav.procedures.builder import build_procedure_geometries
 from openflightnav.schema import SCHEMA_VERSION, build_indexes_and_rtrees, create_tables
 from openflightnav.types import LicenseClass
 from openflightnav.validation import validate_database
@@ -226,6 +227,7 @@ def compile_airac(
         # 2. FAA CIFP (ARINC 424-18)
         cifp_sid = f"FAA_CIFP_{cyc.cycle_id}"
         cifp_rwy_thr: dict[tuple[str, str], tuple[float, float]] = {}
+        cifp_ref_ctx = CifpReferenceContext()
         if cifp_zip is not None:
             t0 = time.perf_counter()
             cifp_counts, cifp_rwy_thr = ingest_cifp_zip(
@@ -233,6 +235,7 @@ def compile_airac(
                 cifp_zip,
                 cifp_sid,
                 include_cifp_controlled_airspace=(airspace_shp_zip is None),
+                ref_context=cifp_ref_ctx,
             )
             timings["ingest_cifp"] = round(time.perf_counter() - t0, 4)
             counts.update(cifp_counts)
@@ -246,6 +249,18 @@ def compile_airac(
                 "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/cifp/",
             )
             sources_used.append(cifp_sid)
+
+            # 2b. Independent WGS84 Procedure Geometry Reconstruction (Schema v2)
+            t0 = time.perf_counter()
+            pg_summary = build_procedure_geometries(
+                conn,
+                airac_cycle=cyc.cycle_id,
+                source_id=cifp_sid,
+                ref_context=cifp_ref_ctx,
+                airac_epoch_utc=cyc.effective_start_utc,
+            )
+            timings["build_procedure_geometries"] = round(time.perf_counter() - t0, 4)
+            counts["procedure_leg_geometries"] = pg_summary["procedure_leg_geometries"]
 
         # 3. FAA Class Airspace Shapefiles
         if airspace_shp_zip is not None:

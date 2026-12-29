@@ -192,6 +192,10 @@ def validate_database(db_path: str | Path) -> ValidationResult:
         n_geoms = conn.execute("SELECT COUNT(*) FROM procedure_leg_geometries").fetchone()[0]
         summary["procedure_legs"] = n_legs
         summary["procedure_leg_geometries"] = n_geoms
+        check(
+            n_legs == n_geoms,
+            f"Procedure geometry coverage mismatch: procedure_legs ({n_legs}) != procedure_leg_geometries ({n_geoms})",
+        )
         bad_statuses = [
             r[0]
             for r in conn.execute("SELECT DISTINCT geom_status FROM procedure_leg_geometries").fetchall()

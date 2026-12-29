@@ -19,7 +19,7 @@ from openflightnav.catalog import AiracCatalog
 from openflightnav.compiler.pipeline import BuildReport, compile_airac
 from openflightnav.database import NavDatabase
 from openflightnav.magnetic import IGRFModel
-from openflightnav.schema import SCHEMA_VERSION
+from openflightnav.schema import SCHEMA_VERSION, SUPPORTED_SCHEMA_MAJORS
 from openflightnav.sightline import SightLineAdapter, TrackContext
 from openflightnav.terrain import SrtmHgtTerrainProvider
 from openflightnav.types import (
@@ -34,13 +34,18 @@ from openflightnav.types import (
     CurrencyStatus,
     DataAnomaly,
     DataQuality,
+    DisplayApproximation,
     FasBlock,
     Frequency,
+    GeometryStatus,
     LicenseClass,
+    Localizer,
     MagneticField,
+    MagVarSource,
     Navaid,
     Obstacle,
     ProcedureLeg,
+    ProcedureLegGeometry,
     Runway,
     RunwayEnd,
     SourceProvenance,
@@ -54,6 +59,7 @@ __version__ = "0.1.0"
 __all__ = [
     "__version__",
     "SCHEMA_VERSION",
+    "SUPPORTED_SCHEMA_MAJORS",
     "AiracCatalog",
     "AiracCycle",
     "Airport",
@@ -68,15 +74,20 @@ __all__ = [
     "CurrencyStatus",
     "DataAnomaly",
     "DataQuality",
+    "DisplayApproximation",
     "FasBlock",
     "Frequency",
+    "GeometryStatus",
     "IGRFModel",
     "LicenseClass",
+    "Localizer",
     "MagneticField",
+    "MagVarSource",
     "NavDatabase",
     "Navaid",
     "Obstacle",
     "ProcedureLeg",
+    "ProcedureLegGeometry",
     "Runway",
     "RunwayEnd",
     "SightLineAdapter",

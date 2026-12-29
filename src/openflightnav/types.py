@@ -44,6 +44,33 @@ class LicenseClass(str, Enum):
     NON_COMMERCIAL_RESTRICTED = "NON_COMMERCIAL_RESTRICTED"  # e.g. OpenAIP CC BY-NC
 
 
+class GeometryStatus(str, Enum):
+    """Epistemic classification of reconstructed instrument procedure leg geometry.
+
+    Never fabricates a unique trajectory for conditional or underdetermined legs:
+    only `RESOLVED` and `RESOLVED_NOMINAL` carry `geometry_geojson`.
+    """
+
+    RESOLVED = "RESOLVED"
+    RESOLVED_NOMINAL = "RESOLVED_NOMINAL"
+    CONDITIONAL = "CONDITIONAL"
+    AMBIGUOUS = "AMBIGUOUS"
+    UNSUPPORTED = "UNSUPPORTED"
+    MISSING_REQUIRED_DATA = "MISSING_REQUIRED_DATA"
+
+
+class MagVarSource(str, Enum):
+    """Provenance of magnetic variation / station declination applied to a procedure leg."""
+
+    PUBLISHED_TRUE = "PUBLISHED_TRUE"
+    LOC_STATION_DECL = "LOC_STATION_DECL"
+    NAVAID_STATION_DECL = "NAVAID_STATION_DECL"
+    CIFP_AIRPORT_MAGVAR = "CIFP_AIRPORT_MAGVAR"
+    NASR_AIRPORT_MAGVAR = "NASR_AIRPORT_MAGVAR"
+    IGRF14_AIRAC_EPOCH = "IGRF14_AIRAC_EPOCH"
+    UNAVAILABLE = "UNAVAILABLE"
+
+
 @dataclass(frozen=True)
 class SourceProvenance:
     """Record-level provenance and cryptographic integrity of an ingested source."""
@@ -178,7 +205,11 @@ class Frequency:
 
 @dataclass(frozen=True)
 class Navaid:
-    """VHF (VOR/VORTAC/DME/TACAN) or NDB navigation aid."""
+    """VHF (VOR/VORTAC/DME/TACAN) or NDB navigation aid.
+
+    Schema v2 fields (`dme_lat_deg` .. `dme_bias_nm`) are strictly additive
+    defaulted fields at the end for full v1 deserialization compatibility.
+    """
 
     id: int
     area_code: str
@@ -193,6 +224,37 @@ class Navaid:
     name: str
     source_id: str
     distance_nm: float | None = None
+    dme_lat_deg: float | None = None
+    dme_lon_deg: float | None = None
+    dme_elev_ft: float | None = None
+    station_decl_deg: float | None = None
+    dme_bias_nm: float | None = None
+
+
+@dataclass(frozen=True)
+class Localizer:
+    """Published FAA CIFP Localizer / Glideslope (`PI`) reference record."""
+
+    id: int
+    area_code: str
+    airport_id: str
+    icao_region: str
+    loc_ident: str
+    category: str
+    freq_10khz: str
+    runway_id: str
+    loc_lat_deg: float
+    loc_lon_deg: float
+    loc_bearing_deg: float | None
+    loc_bearing_is_true: bool
+    gs_lat_deg: float | None
+    gs_lon_deg: float | None
+    loc_width_deg: float | None
+    gs_angle_deg: float | None
+    station_decl_deg: float | None
+    gs_elev_ft: float | None
+    tch_ft: float | None
+    source_id: str
 
 
 @dataclass(frozen=True)
@@ -232,7 +294,12 @@ class AirwayLeg:
 
 @dataclass(frozen=True)
 class ProcedureLeg:
-    """Published ARINC 424 SID/STAR/IAP procedure leg."""
+    """Published ARINC 424 SID/STAR/IAP procedure leg.
+
+    All 20 Schema v1 fields retain exact names and positions; Schema v2 ARINC 424-18
+    fields are strictly additive defaulted attributes at the end so v1 caches and
+    keyword deserializers (`ProcedureLeg(**v1_dict)`) remain 100% compatible.
+    """
 
     id: int
     area_code: str
@@ -254,6 +321,113 @@ class ProcedureLeg:
     fix_lat_deg: float | None
     fix_lon_deg: float | None
     source_id: str
+    # Schema v2 additive ARINC 424-18 fields
+    fix_sec: str = ""
+    wp_desc: str = ""
+    is_flyover: bool = False
+    is_end_of_route: bool = False
+    fix_role: str = ""
+    turn_dir_valid: bool = False
+    rnp_nm: float | None = None
+    rec_navaid: str = ""
+    rec_navaid_region: str = ""
+    rec_navaid_sec: str = ""
+    arc_radius_nm: float | None = None
+    theta_deg: float | None = None
+    rho_nm: float | None = None
+    course_deg: float | None = None
+    course_is_true: bool = False
+    route_dist_nm: float | None = None
+    hold_time_min: float | None = None
+    alt1_ref: str = ""
+    alt2_ref: str = ""
+    trans_alt_ft: int | None = None
+    speed_desc: str = ""
+    vpa_deg: float | None = None
+    center_fix: str = ""
+    center_fix_region: str = ""
+    center_fix_sec: str = ""
+    center_fix_lat_deg: float | None = None
+    center_fix_lon_deg: float | None = None
+    rec_navaid_lat_deg: float | None = None
+    rec_navaid_lon_deg: float | None = None
+    rec_navaid_dme_lat_deg: float | None = None
+    rec_navaid_dme_lon_deg: float | None = None
+    route_qual1: str = ""
+    route_qual2: str = ""
+    los_flags: str = ""
+    cifp_record_no: int | None = None
+    cifp_cycle_date: str = ""
+
+
+@dataclass(frozen=True)
+class ProcedureLegGeometry:
+    """Reconstructed WGS84 geometry and epistemic status for one ARINC 424 procedure leg.
+
+    Invariant:
+      - `geometry_geojson` is non-None ONLY when `geom_status` is `RESOLVED` or
+        `RESOLVED_NOMINAL`.
+      - `CONDITIONAL`, `AMBIGUOUS`, `UNSUPPORTED`, and `MISSING_REQUIRED_DATA`
+        legs ALWAYS have `geometry_geojson = None` and carry structured
+        constraints/ray/target metadata in `parameters_json`.
+    """
+
+    id: int
+    leg_id: int
+    leg_uid: str
+    airport_id: str
+    proc_type: str
+    proc_id: str
+    route_type: str
+    transition_id: str
+    seq_no: int
+    path_term: str
+    geom_status: GeometryStatus
+    status_reason: str
+    is_missed_approach: bool
+    is_flyover: bool
+    fix_role: str
+    mag_var_used_deg: float | None
+    mag_var_source: MagVarSource
+    true_course_deg: float | None
+    start_lat_deg: float | None
+    start_lon_deg: float | None
+    end_lat_deg: float | None
+    end_lon_deg: float | None
+    arc_center_lat_deg: float | None
+    arc_center_lon_deg: float | None
+    arc_radius_m: float | None
+    arc_sweep_deg: float | None
+    length_m: float | None
+    min_lat: float | None
+    max_lat: float | None
+    min_lon: float | None
+    max_lon: float | None
+    geometry_geojson: str | None
+    parameters_json: str
+    assumptions_json: str
+    source_id: str
+
+
+@dataclass(frozen=True)
+class DisplayApproximation:
+    """Explicitly non-authoritative visualization approximation for a conditional leg.
+
+    Returned ONLY by the opt-in `openflightnav.procedures.visualizer` helper for
+    UI renderers (e.g. SkyCake, WebGlass). Structurally distinct from
+    `ProcedureLegGeometry` so approximation geometry can never be mistaken for
+    resolved published procedure geometry.
+    """
+
+    leg_uid: str
+    path_term: str
+    approximation_kind: str
+    geometry_geojson: dict[str, Any] | None
+    assumptions: dict[str, Any]
+    is_approximation: bool = True
+    disclaimer: str = (
+        "DISPLAY APPROXIMATION ONLY — NOT PUBLISHED OR RESOLVED PROCEDURE GEOMETRY."
+    )
 
 
 @dataclass(frozen=True)

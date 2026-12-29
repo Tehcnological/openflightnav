@@ -1,14 +1,37 @@
-"""OpenFlightNav SQLite + R-Tree Schema v1 DDL.
+"""OpenFlightNav SQLite + R-Tree Schema v2 DDL (additive-compatible with Schema v1).
 
 Designed for deterministic, single-file, offline spatial queries across Python,
 SQLite CLI, Rust, Go, and browser WASM (`wa-sqlite`) consumers.
+
+Schema v2 (`2.0.0`) evolution from v1 (`1.0.0`):
+  - Strictly additive columns on `navaids` (split VOR/DME antenna coords,
+    station declination, DME bias) and `procedure_legs` (full ARINC 424-18
+    course, distance/time, arc radius, theta/rho, recommended navaid, center fix,
+    fly-over/role flags, RNP, VPA, speed descriptor, route qualifiers, LOS).
+  - New `localizers` table (CIFP `PI` localizer & glideslope antenna geometry +
+    station declination).
+  - New `procedure_leg_geometries` table + `rtree_procedure_geoms` spatial index
+    with explicit `GeometryStatus` classification (`RESOLVED`, `RESOLVED_NOMINAL`,
+    `CONDITIONAL`, `AMBIGUOUS`, `UNSUPPORTED`, `MISSING_REQUIRED_DATA`), magnetic
+    variation provenance, and strictly NULL `geometry_geojson` for conditional or
+    underdetermined legs.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = "1.0.0"
+SCHEMA_VERSION = "2.0.0"
+SUPPORTED_SCHEMA_MAJORS: tuple[int, ...] = (1, 2)
+
+
+def parse_schema_version(version_str: str) -> tuple[int, int, int]:
+    """Parse semantic version string 'MAJOR.MINOR.PATCH' -> (major, minor, patch)."""
+    parts = version_str.strip().split(".")
+    if len(parts) != 3 or not all(p.isdigit() for p in parts):
+        raise ValueError(f"Invalid OpenFlightNav schema_version: {version_str!r}")
+    return int(parts[0]), int(parts[1]), int(parts[2])
+
 
 DDL_TABLES = """
 PRAGMA foreign_keys = OFF;
@@ -151,6 +174,35 @@ CREATE TABLE navaids (
     lon_deg REAL NOT NULL,
     mag_var_deg REAL,
     name TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    -- Schema v2 additive columns (split VOR/DME antennas & station declination)
+    dme_lat_deg REAL,
+    dme_lon_deg REAL,
+    dme_elev_ft REAL,
+    station_decl_deg REAL,
+    dme_bias_nm REAL
+);
+
+CREATE TABLE localizers (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    area_code TEXT NOT NULL,
+    airport_id TEXT NOT NULL,
+    icao_region TEXT NOT NULL,
+    loc_ident TEXT NOT NULL,
+    category TEXT NOT NULL,
+    freq_10khz TEXT NOT NULL,
+    runway_id TEXT NOT NULL,
+    loc_lat_deg REAL NOT NULL,
+    loc_lon_deg REAL NOT NULL,
+    loc_bearing_deg REAL,
+    loc_bearing_is_true INTEGER NOT NULL DEFAULT 0,
+    gs_lat_deg REAL,
+    gs_lon_deg REAL,
+    loc_width_deg REAL,
+    gs_angle_deg REAL,
+    station_decl_deg REAL,
+    gs_elev_ft REAL,
+    tch_ft REAL,
     source_id TEXT NOT NULL
 );
 
@@ -202,6 +254,81 @@ CREATE TABLE procedure_legs (
     is_missed_approach INTEGER NOT NULL DEFAULT 0,
     fix_lat_deg REAL,
     fix_lon_deg REAL,
+    source_id TEXT NOT NULL,
+    -- Schema v2 additive ARINC 424-18 columns (preserving all v1 columns untouched)
+    fix_sec TEXT NOT NULL DEFAULT '',
+    wp_desc TEXT NOT NULL DEFAULT '',
+    is_flyover INTEGER NOT NULL DEFAULT 0,
+    is_end_of_route INTEGER NOT NULL DEFAULT 0,
+    fix_role TEXT NOT NULL DEFAULT '',
+    turn_dir_valid INTEGER NOT NULL DEFAULT 0,
+    rnp_nm REAL,
+    rec_navaid TEXT NOT NULL DEFAULT '',
+    rec_navaid_region TEXT NOT NULL DEFAULT '',
+    rec_navaid_sec TEXT NOT NULL DEFAULT '',
+    arc_radius_nm REAL,
+    theta_deg REAL,
+    rho_nm REAL,
+    course_deg REAL,
+    course_is_true INTEGER NOT NULL DEFAULT 0,
+    route_dist_nm REAL,
+    hold_time_min REAL,
+    alt1_ref TEXT NOT NULL DEFAULT '',
+    alt2_ref TEXT NOT NULL DEFAULT '',
+    trans_alt_ft INTEGER,
+    speed_desc TEXT NOT NULL DEFAULT '',
+    vpa_deg REAL,
+    center_fix TEXT NOT NULL DEFAULT '',
+    center_fix_region TEXT NOT NULL DEFAULT '',
+    center_fix_sec TEXT NOT NULL DEFAULT '',
+    center_fix_lat_deg REAL,
+    center_fix_lon_deg REAL,
+    rec_navaid_lat_deg REAL,
+    rec_navaid_lon_deg REAL,
+    rec_navaid_dme_lat_deg REAL,
+    rec_navaid_dme_lon_deg REAL,
+    route_qual1 TEXT NOT NULL DEFAULT '',
+    route_qual2 TEXT NOT NULL DEFAULT '',
+    los_flags TEXT NOT NULL DEFAULT '',
+    cifp_record_no INTEGER,
+    cifp_cycle_date TEXT NOT NULL DEFAULT ''
+);
+
+CREATE TABLE procedure_leg_geometries (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    leg_id INTEGER NOT NULL UNIQUE,
+    leg_uid TEXT NOT NULL UNIQUE,
+    airport_id TEXT NOT NULL,
+    proc_type TEXT NOT NULL,
+    proc_id TEXT NOT NULL,
+    route_type TEXT NOT NULL,
+    transition_id TEXT NOT NULL,
+    seq_no INTEGER NOT NULL,
+    path_term TEXT NOT NULL,
+    geom_status TEXT NOT NULL,
+    status_reason TEXT NOT NULL DEFAULT '',
+    is_missed_approach INTEGER NOT NULL DEFAULT 0,
+    is_flyover INTEGER NOT NULL DEFAULT 0,
+    fix_role TEXT NOT NULL DEFAULT '',
+    mag_var_used_deg REAL,
+    mag_var_source TEXT NOT NULL DEFAULT '',
+    true_course_deg REAL,
+    start_lat_deg REAL,
+    start_lon_deg REAL,
+    end_lat_deg REAL,
+    end_lon_deg REAL,
+    arc_center_lat_deg REAL,
+    arc_center_lon_deg REAL,
+    arc_radius_m REAL,
+    arc_sweep_deg REAL,
+    length_m REAL,
+    min_lat REAL,
+    max_lat REAL,
+    min_lon REAL,
+    max_lon REAL,
+    geometry_geojson TEXT,
+    parameters_json TEXT NOT NULL DEFAULT '{}',
+    assumptions_json TEXT NOT NULL DEFAULT '{}',
     source_id TEXT NOT NULL
 );
 
@@ -287,10 +414,15 @@ CREATE INDEX idx_rwy_ends_icao ON runway_ends(icao_id);
 CREATE INDEX idx_freqs_arpt ON frequencies(arpt_id);
 CREATE INDEX idx_rmk_arpt ON airport_remarks(arpt_id);
 CREATE INDEX idx_nav_ident ON navaids(ident);
+CREATE INDEX idx_loc_arpt ON localizers(airport_id, runway_id);
+CREATE INDEX idx_loc_ident ON localizers(airport_id, loc_ident);
 CREATE INDEX idx_wp_ident ON waypoints(ident);
 CREATE INDEX idx_wp_arpt ON waypoints(airport_id);
 CREATE INDEX idx_awy_route ON airways(route_id, seq_no);
 CREATE INDEX idx_proc_arpt ON procedure_legs(airport_id, proc_type, proc_id, seq_no);
+CREATE INDEX idx_pgeom_arpt ON procedure_leg_geometries(airport_id, proc_type, proc_id, route_type, transition_id, seq_no);
+CREATE INDEX idx_pgeom_status ON procedure_leg_geometries(geom_status);
+CREATE INDEX idx_pgeom_uid ON procedure_leg_geometries(leg_uid);
 CREATE INDEX idx_fas_arpt ON fas_blocks(airport_id);
 CREATE INDEX idx_asp_class ON airspace_volumes(airspace_class);
 CREATE INDEX idx_asp_kind ON airspace_volumes(airspace_kind);
@@ -322,14 +454,21 @@ INSERT INTO rtree_airspace (id, min_lat, max_lat, min_lon, max_lon)
 CREATE VIRTUAL TABLE rtree_obstacles USING rtree(id, min_lat, max_lat, min_lon, max_lon);
 INSERT INTO rtree_obstacles (id, min_lat, max_lat, min_lon, max_lon)
     SELECT id, lat_deg, lat_deg, lon_deg, lon_deg FROM obstacles;
+
+CREATE VIRTUAL TABLE rtree_procedure_geoms USING rtree(id, min_lat, max_lat, min_lon, max_lon);
+INSERT INTO rtree_procedure_geoms (id, min_lat, max_lat, min_lon, max_lon)
+    SELECT id, min_lat, max_lat, min_lon, max_lon
+    FROM procedure_leg_geometries
+    WHERE min_lat IS NOT NULL AND max_lat IS NOT NULL
+      AND min_lon IS NOT NULL AND max_lon IS NOT NULL;
 """
 
 
 def create_tables(conn: sqlite3.Connection) -> None:
-    """Create all Schema v1 base tables (before bulk ingest for max speed)."""
+    """Create all Schema v2 base tables (before bulk ingest for max speed)."""
     conn.executescript(DDL_TABLES)
 
 
 def build_indexes_and_rtrees(conn: sqlite3.Connection) -> None:
-    """Create all B-Tree indexes and 6 spatial R-Tree virtual tables."""
+    """Create all B-Tree indexes and 7 spatial R-Tree virtual tables."""
     conn.executescript(DDL_INDEXES_AND_RTREES)

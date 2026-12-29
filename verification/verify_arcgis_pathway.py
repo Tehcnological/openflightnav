@@ -119,10 +119,20 @@ def run_arcgis_differential(ais_gdb: Path | None = None, out_json: Path | None =
         "pathway": "ArcGIS_Pro_Aviation_Charting",
         "arcgis_version": f"{info.get('Version')}.{info.get('BuildNumber')}",
         "extension_checkout": ext_status,
-        "ais_template_mode": "OFFICIAL_AIS_TEMPLATE" if ais_gdb is not None else "SCRATCH_AIS_SCHEMA",
+        "ais_template_mode": (
+            "OFFICIAL_AIS_TEMPLATE" if ais_gdb is not None else "LOCALLY_CONSTRUCTED_MINIMAL_TEST_GDB"
+        ),
+        "is_official_ais_schema": ais_gdb is not None and ais_gdb.exists(),
         "ais_template_installed": ais_gdb is not None and ais_gdb.exists(),
+        "schema_disclaimer": (
+            "Locally constructed minimal test GDB built from documented ArcPy/AIXM51WriterConfig "
+            "fields for differential probing; NOT the official Esri AIS geodatabase schema."
+            if ais_gdb is None
+            else "Official Esri AIS geodatabase template supplied via --ais-gdb."
+        ),
         "comparisons": [],
         "stub_audit": [],
+        "deferred_multi_leg_cases": [],
     }
 
     with tempfile.TemporaryDirectory(prefix="ofn_arcgis_", ignore_cleanup_errors=True) as tmp:
@@ -230,6 +240,48 @@ def run_arcgis_differential(ais_gdb: Path | None = None, out_json: Path | None =
                 "ofn_geometry_geojson_is_null": ofn_g.geometry_geojson is None,
                 "non_fabrication_verified": ofn_g.geom_status == GeometryStatus.CONDITIONAL and ofn_g.geometry_geojson is None,
             })
+
+        # 4. Empirically probe multi-leg / fix-anchored cases (TF, DF, RF, HM, HF, PI) on the locally
+        #    constructed test GDB (with GDB relationship classes) to document honestly which cases require
+        #    Esri's official AIS.gdb template (Aviation Charting Product Files).
+        if ais_gdb is None:
+            arcpy.management.CreateRelationshipClass(
+                t["pl"], t["plp"], str(gdb_path / "ProcedureLeg_ProcedureLegPoint"),
+                "SIMPLE", "ProcedureLegPoint", "ProcedureLeg", "NONE", "ONE_TO_MANY", "NONE",
+                "GFID", "PROCEDURELEG_ID",
+            )
+            g_p2 = _gid()
+            with arcpy.da.InsertCursor(t["dp"], ["SHAPE@XYZ", "GFID", "CLIENTKEY_ID", "IDENT_TXT"]) as c:
+                c.insertRow([(-104.55, 40.05, 0.0), g_p2, g_p2, "P2"])
+            for pt in ("TF", "DF", "RF", "HM", "HF", "PI"):
+                arcpy.management.TruncateTable(t["pl"])
+                arcpy.management.TruncateTable(t["plp"])
+                gp, lx = _gid(), _gid()
+                with arcpy.da.InsertCursor(
+                    t["pl"],
+                    ["GFID", "CLIENTKEY_ID", "TERMINALPROCEDURE_ID", "TRANSITIONIDENT_TXT",
+                     "TYPE_CODE", "ARINCSEQUENCE_VAL", "COURSE_VAL", "TYPECOURSE_CODE",
+                     "DIRTURN_CODE", "DIST_VAL", "DIST_UOM"],
+                ) as c:
+                    c.insertRow([lx, lx, gp, "MAIN", pt, 10, 90.0, "tt", "r", 4.0, "NM"])
+                with arcpy.da.InsertCursor(
+                    t["plp"],
+                    ["SHAPE@XYZ", "GFID", "CLIENTKEY_ID", "PROCEDURELEG_ID", "POSITION_CODE",
+                     "REFERENCEPOINT_ID", "REFERENCEPOINTCLASS_CODE"],
+                ) as c:
+                    c.insertRow([(-104.67, 40.05, 0.0), _gid(), _gid(), lx, "Start", g_p1, "2"])
+                    if pt in ("TF", "DF", "RF"):
+                        c.insertRow([(-104.55, 40.05, 0.0), _gid(), _gid(), lx, "End", g_p2, "2"])
+                arcpy.aviation.GenerateProcedureLegGeometry(
+                    t["pl"], t["plp"], t["dp"], t["ns"], t["th"], t["ad"], t["ni"], "OVERWRITE_GEOMETRY"
+                )
+                geom = next(arcpy.da.SearchCursor(t["pl"], ["SHAPE@"]))[0]
+                results["deferred_multi_leg_cases"].append({
+                    "path_term": pt,
+                    "minimal_gdb_generated_geometry": geom is not None,
+                    "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE" if geom is None else "RESOLVED_IN_MINIMAL_GDB",
+                    "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613",
+                })
 
     results["all_comparisons_passed"] = all(c["passed"] for c in results["comparisons"]) and all(
         s["non_fabrication_verified"] for s in results["stub_audit"]

@@ -2,8 +2,10 @@
   "pathway": "ArcGIS_Pro_Aviation_Charting",
   "arcgis_version": "3.8.4371",
   "extension_checkout": "CheckedOut",
-  "ais_template_mode": "SCRATCH_AIS_SCHEMA",
+  "ais_template_mode": "LOCALLY_CONSTRUCTED_MINIMAL_TEST_GDB",
+  "is_official_ais_schema": false,
   "ais_template_installed": false,
+  "schema_disclaimer": "Locally constructed minimal test GDB built from documented ArcPy/AIXM51WriterConfig fields for differential probing; NOT the official Esri AIS geodatabase schema.",
   "comparisons": [
     {
       "case": "FC_5NM_SOUTH",
@@ -49,6 +51,44 @@
       "ofn_status": "CONDITIONAL",
       "ofn_geometry_geojson_is_null": true,
       "non_fabrication_verified": true
+    }
+  ],
+  "deferred_multi_leg_cases": [
+    {
+      "path_term": "TF",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
+    },
+    {
+      "path_term": "DF",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
+    },
+    {
+      "path_term": "RF",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
+    },
+    {
+      "path_term": "HM",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
+    },
+    {
+      "path_term": "HF",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
+    },
+    {
+      "path_term": "PI",
+      "minimal_gdb_generated_geometry": false,
+      "status": "DEFERRED_PENDING_OFFICIAL_AIS_TEMPLATE",
+      "independent_coverage_available": "MATLAB_R2026b_wgs84Ellipsoid + analytical + nationwide_AIRAC_2601_2613"
     }
   ],
   "all_comparisons_passed": true

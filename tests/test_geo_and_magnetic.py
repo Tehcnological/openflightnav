@@ -174,6 +174,11 @@ def test_wgs84_arc_intersections_and_antimeridian_split() -> None:
     p2 = geodesic_direct(39.80, -104.50, 315.0, s2)
     assert geodesic_distance_m(la_i, lo_i, p1[0], p1[1]) < 1e-3
     assert geodesic_distance_m(la_i, lo_i, p2[0], p2[1]) < 1e-3
+    # A shallow crossing far away, where the flat first guess lands well past the limit
+    far = geodesic_direct(60.0, -150.0, 80.0, 240_000.0)
+    q = geodesic_direct(far[0], far[1], far[2] + 176.0, 240_000.0)
+    ix_far = geodesic_ray_intersection(60.0, -150.0, 80.0, q[0], q[1], q[2] + 180.0, max_dist_m=250_000.0)
+    assert ix_far is not None and abs(ix_far[2] - 240_000.0) < 1.0
     # Parallel rays return None
     assert geodesic_ray_intersection(39.80, -104.80, 90.0, 39.90, -104.80, 90.0) is None
 

@@ -1,20 +1,28 @@
 """Deterministic ICAO Annex 15 28-day AIRAC cycle calendar & currency logic.
 
-Reference anchor verified against official FAA/ICAO schedules (00:00 UTC day boundaries):
-  AIRAC 2601 -> effective 2026-01-22 00:00 UTC (28-day window to 2026-02-19 00:00 UTC)
-  AIRAC 2613 -> effective 2026-12-24 00:00 UTC (28-day window to 2027-01-21 00:00 UTC)
+Reference anchor verified against official FAA/ICAO schedules. FAA data takes effect at 0901Z:
+  AIRAC 2601 -> effective 2026-01-22 09:01 UTC (28-day window to 2026-02-19 09:01 UTC)
+  AIRAC 2613 -> effective 2026-12-24 09:01 UTC (28-day window to 2027-01-21 09:01 UTC)
+
+A bare `date` has no time of day, so a changeover date resolves to the cycle that starts on it.
 """
 
 from __future__ import annotations
 
 from dataclasses import dataclass
-from datetime import date, datetime, timedelta, timezone
+from datetime import date, datetime, time, timedelta, timezone
 
 from openflightnav.types import CurrencyAssessment, CurrencyStatus
 
 # Verified ICAO Annex 15 anchor date (AIRAC 2601 = 2026-01-22)
 _ANCHOR_DATE = date(2026, 1, 22)
 AIRAC_PERIOD_DAYS = 28
+EFFECTIVE_TIME_UTC = time(9, 1, tzinfo=timezone.utc)
+
+
+def _as_utc(dt: datetime) -> datetime:
+    """Naive datetimes are taken as UTC."""
+    return dt.replace(tzinfo=timezone.utc) if dt.tzinfo is None else dt.astimezone(timezone.utc)
 
 
 @dataclass(frozen=True)
@@ -29,27 +37,11 @@ class AiracCycle:
 
     @property
     def effective_start_utc(self) -> datetime:
-        return datetime(
-            self.effective_date.year,
-            self.effective_date.month,
-            self.effective_date.day,
-            0,
-            0,
-            0,
-            tzinfo=timezone.utc,
-        )
+        return datetime.combine(self.effective_date, EFFECTIVE_TIME_UTC)
 
     @property
     def effective_end_utc(self) -> datetime:
-        return datetime(
-            self.expiration_date.year,
-            self.expiration_date.month,
-            self.expiration_date.day,
-            0,
-            0,
-            0,
-            tzinfo=timezone.utc,
-        )
+        return datetime.combine(self.expiration_date, EFFECTIVE_TIME_UTC)
 
     @property
     def faa_yymmdd(self) -> str:
@@ -62,8 +54,9 @@ class AiracCycle:
         return self.effective_date.isoformat()
 
     def contains(self, dt: datetime | date) -> bool:
-        d = dt.date() if isinstance(dt, datetime) else dt
-        return self.effective_date <= d < self.expiration_date
+        if isinstance(dt, datetime):
+            return self.effective_start_utc <= _as_utc(dt) < self.effective_end_utc
+        return self.effective_date <= dt < self.expiration_date
 
 
 def _first_cycle_date_of_year(year: int) -> date:
@@ -120,9 +113,10 @@ def cycle_from_id(cycle_id: str) -> AiracCycle:
 
 def cycle_for_date(dt: datetime | date) -> AiracCycle:
     """Return the exact AIRAC cycle active on a given UTC datetime or date."""
-    d = dt.astimezone(timezone.utc).date() if isinstance(dt, datetime) and dt.tzinfo else (
-        dt.date() if isinstance(dt, datetime) else dt
-    )
+    d = dt
+    if isinstance(dt, datetime):
+        u = _as_utc(dt)
+        d = u.date() if u.timetz() >= EFFECTIVE_TIME_UTC else u.date() - timedelta(days=1)
     delta_days = (d - _ANCHOR_DATE).days
     step = delta_days // AIRAC_PERIOD_DAYS
     eff = _ANCHOR_DATE + timedelta(days=step * AIRAC_PERIOD_DAYS)
@@ -150,11 +144,7 @@ def prev_cycle(cycle: AiracCycle | str) -> AiracCycle:
 
 def assess_currency(cycle_id: str, query_utc: datetime | None = None) -> CurrencyAssessment:
     """Evaluate whether a database snapshot is CURRENT, EXPIRED_STALE, or NOT_YET_EFFECTIVE."""
-    q = query_utc or datetime.now(timezone.utc)
-    if q.tzinfo is None:
-        q = q.replace(tzinfo=timezone.utc)
-    else:
-        q = q.astimezone(timezone.utc)
+    q = _as_utc(query_utc or datetime.now(timezone.utc))
 
     try:
         cyc = cycle_from_id(cycle_id)

@@ -26,8 +26,7 @@ def faa_urls_for_cycle(cycle: AiracCycle | str) -> dict[str, str]:
         "nasr_csv": f"https://nfdc.faa.gov/webContent/28DaySub/extra/{dd}_{mon_abbr}_{yyyy}_CSV.zip",
         "cifp": f"https://aeronav.faa.gov/Upload_313-d/cifp/CIFP_{yymmdd}.zip",
         "airspace_shp": (
-            f"https://nfdc.faa.gov/webContent/28DaySub/extra/"
-            f"class_airspace_shape_files_{iso}.zip"
+            f"https://nfdc.faa.gov/webContent/28DaySub/{iso}/class_airspace_shape_files.zip"
         ),
         "dof_current": "https://aeronav.faa.gov/Obst_Data/DAILY_DOF_DAT.ZIP",
     }

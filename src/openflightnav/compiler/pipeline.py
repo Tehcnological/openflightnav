@@ -182,6 +182,8 @@ def compile_airac(
       Any compilation or validation failure cleans up the staging file and leaves an
       existing valid database at `output_path` completely untouched.
     """
+    from openflightnav import __version__  # the package imports this module
+
     t_total_0 = time.perf_counter()
     cyc = cycle_from_id(airac_cycle)
     eff_start = cyc.effective_start_utc.isoformat()
@@ -345,6 +347,7 @@ def compile_airac(
         meta = {
             "schema_version": SCHEMA_VERSION,
             "generator": "openflightnav",
+            "generator_version": __version__,
             "airac_cycle": cyc.cycle_id,
             "effective_start_utc": eff_start,
             "effective_end_utc": eff_end,

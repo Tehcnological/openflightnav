@@ -1,6 +1,6 @@
 """Unit tests for ICAO Annex 15 28-day AIRAC calendar and currency checks."""
 
-from datetime import date, datetime, timezone
+from datetime import date, datetime, timedelta, timezone
 
 import pytest
 
@@ -37,6 +37,18 @@ def test_cycle_for_date_and_stepping() -> None:
     assert len(cycles_in_year(2026)) == 13
 
 
+def test_cycles_change_at_0901z() -> None:
+    before = datetime(2026, 2, 19, 9, 0, 59, tzinfo=timezone.utc)
+    at = datetime(2026, 2, 19, 9, 1, tzinfo=timezone.utc)
+    assert (cycle_for_date(before).cycle_id, cycle_for_date(at).cycle_id) == ("2601", "2602")
+    assert cycle_for_date(before.replace(tzinfo=None)).cycle_id == "2601"
+    assert cycle_for_date(before.astimezone(timezone(timedelta(hours=14)))).cycle_id == "2601"
+    assert cycle_from_id("2601").contains(before) and not cycle_from_id("2601").contains(at)
+    assert assess_currency("2601", before).status == CurrencyStatus.CURRENT
+    assert assess_currency("2602", before).status == CurrencyStatus.NOT_YET_EFFECTIVE
+    assert assess_currency("2602", at).status == CurrencyStatus.CURRENT
+
+
 def test_currency_assessment_states() -> None:
     cur = assess_currency("2601", datetime(2026, 2, 1, 12, 0, tzinfo=timezone.utc))
     assert cur.status == CurrencyStatus.CURRENT
@@ -45,7 +57,7 @@ def test_currency_assessment_states() -> None:
 
     stale = assess_currency("2601", datetime(2026, 3, 1, 0, 0, tzinfo=timezone.utc))
     assert stale.status == CurrencyStatus.EXPIRED_STALE
-    assert stale.days_offset == 10.0
+    assert stale.days_offset == 9.62  # since 2026-02-19 09:01Z
     assert "expired" in stale.warning.lower()
 
     early = assess_currency("2613", datetime(2026, 12, 1, 0, 0, tzinfo=timezone.utc))

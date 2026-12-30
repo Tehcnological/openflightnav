@@ -30,7 +30,7 @@ flowchart LR
 
 | Table | Content | Spatial Index |
 |---|---|---|
-| `build_metadata` | `schema_version`, `airac_cycle`, `effective_start_utc`, `effective_end_utc`, `operational_disclaimer` | — |
+| `build_metadata` | `schema_version`, `generator_version` (0.2.1 on; caches of query results should key on it), `airac_cycle`, `effective_start_utc`, `effective_end_utc`, `operational_disclaimer` | — |
 | `source_provenance` | Authority, AIRAC window, `license_class`, source file name, `sha256`, record count | — |
 | `data_anomalies` | Explicit `INFO`/`WARNING`/`CONFLICT` entries (missing coords, cross-source discrepancies) | — |
 | `airports` | NASR `APT_BASE` (ident, ICAO/LID, coords, elev, signed magvar, TPA, towered flag, CTAF/UNICOM) | `rtree_airports` |

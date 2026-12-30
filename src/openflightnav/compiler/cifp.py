@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openflightnav.geo import destination_point
+from openflightnav.geo import destination_point, geodesic_arc_points, geodesic_inverse
 from openflightnav.types import DataQuality
 
 
@@ -232,6 +232,42 @@ def _circle_ring(lat: float, lon: float, radius_nm: float, steps: int = 36) -> l
         pts.append([round(plon, 6), round(plat, 6)])
     pts.append(pts[0])
     return pts
+
+
+def _airspace_ring(segs: list[dict[str, Any]]) -> tuple[list[list[float]], str]:
+    """Closed `[lon, lat]` ring of one airspace's boundary segments, or `([], why)`.
+
+    Each segment runs from its own point to the next segment's; the last returns to the first.
+    `L`/`R` arcs follow the published center instead of the chord between their ends.
+    """
+    first = segs[0]
+    if len(segs) == 1 and first["bvia"].startswith("C"):
+        if first["arc_lat"] is None or first["arc_lon"] is None or not first["arc_dist_nm"]:
+            return [], "circle without a center or radius"
+        return _circle_ring(first["arc_lat"], first["arc_lon"], first["arc_dist_nm"]), ""
+    ring: list[list[float]] = []
+    for i, s in enumerate(segs):
+        if s["lat"] is None or s["lon"] is None:
+            return [], f"segment {s['seq']} without a start point"
+        pts = [(s["lat"], s["lon"])]
+        if s["bvia"][:1] in ("L", "R"):
+            nxt = segs[(i + 1) % len(segs)]
+            if s["arc_lat"] is None or s["arc_lon"] is None or nxt["lat"] is None or nxt["lon"] is None:
+                return [], f"arc segment {s['seq']} without a center or end point"
+            ctr = (s["arc_lat"], s["arc_lon"])
+            r0, az0, _ = geodesic_inverse(*ctr, *pts[0])
+            r1, az1, _ = geodesic_inverse(*ctr, nxt["lat"], nxt["lon"])
+            if min(r0, r1) <= 0.0:
+                return [], f"arc segment {s['seq']} starts or ends at its own center"
+            arc, _ = geodesic_arc_points(
+                *ctr, r0, az0, az1, s["bvia"][0],
+                max_step_deg=5.0, max_sagitta_m=10.0, start_point=pts[0], end_radius_m=r1,
+            )
+            pts = arc[:-1]
+        ring += [[round(lon, 6), round(lat, 6)] for lat, lon in pts]
+    if ring[0] != ring[-1]:
+        ring.append(ring[0])
+    return (ring, "") if len(ring) >= 4 else ([], "fewer than three boundary points")
 
 
 def ingest_cifp_zip(
@@ -452,6 +488,7 @@ def ingest_cifp_zip(
                             "bearing_deg": rwy_brg,
                             "bearing_is_true": rwy_brg_true,
                             "elev_ft": float(elev) if elev is not None else None,
+                            "displaced_ft": _parse_int(line[71:75]) or 0,
                         }
 
                 # 4c. Localizers & Glideslopes (PI)
@@ -867,20 +904,16 @@ def ingest_cifp_zip(
         segs = sorted(asp_groups[key], key=lambda s: s["seq"])
         first = segs[0]
         name = next((s["name"] for s in segs if s["name"]), desig)
-        ring: list[list[float]] = []
-        if len(segs) == 1 and first["bvia"].startswith("C") and first["arc_lat"] is not None and first["arc_lon"] is not None:
-            ring = _circle_ring(first["arc_lat"], first["arc_lon"], first["arc_dist_nm"] or 1.0)
-        else:
-            for s in segs:
-                if s["lat"] is not None and s["lon"] is not None:
-                    ring.append([round(s["lon"], 6), round(s["lat"], 6)])
-            if len(ring) >= 3 and ring[0] != ring[-1]:
-                ring.append(ring[0])
-        if len(ring) < 4:
+        vol_id = f"CIFP:{kind}:{icao_reg}:{acls}:{desig}:{mult or '0'}"
+        ring, why = _airspace_ring(segs)
+        if not ring:
+            anomalies.append((
+                "WARNING", "AIRSPACE_BOUNDARY_INCOMPLETE", vol_id, source_id, "",
+                f"Airspace {name!r} left out: {why}.", None,
+            ))
             continue
         lons = [p[0] for p in ring]
         lats = [p[1] for p in ring]
-        vol_id = f"CIFP:{kind}:{icao_reg}:{acls}:{desig}:{mult or '0'}"
         geom_json = json.dumps({"type": "Polygon", "coordinates": [ring]}, separators=(",", ":"))
         asp_rows.append((
             vol_id, acls, kind, name, icao_reg,

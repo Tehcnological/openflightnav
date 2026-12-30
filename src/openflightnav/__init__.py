@@ -61,7 +61,7 @@ from openflightnav.types import (
 )
 from openflightnav.validation import ValidationResult, validate_database
 
-__version__ = "0.2.0"
+__version__ = "0.2.1"
 
 __all__ = [
     "__version__",

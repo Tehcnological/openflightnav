@@ -14,7 +14,7 @@ from datetime import datetime
 from typing import Any
 
 from openflightnav.compiler.cifp import CifpReferenceContext
-from openflightnav.geo import METERS_PER_FT, geodesic_direct, wrap_heading_deg
+from openflightnav.geo import METERS_PER_FT, geodesic_direct, geodesic_inverse, wrap_heading_deg
 from openflightnav.magnetic import IGRFModel
 from openflightnav.procedures.solvers import solve_transition_legs
 
@@ -44,8 +44,9 @@ def _build_der_lookup(
 ) -> dict[tuple[str, str], tuple[float, float]]:
     """Resolve Departure End of Runway (DER) anchors `(airport_id, 'RWxx') -> (lat, lon)`.
 
-    Uses opposite-end physical threshold when present, otherwise projects along
-    runway true alignment by published runway length from the departure threshold.
+    CIFP thresholds are landing thresholds, so the opposite one is moved out by its own
+    displacement to reach the pavement end. Without an opposite end, projects along runway
+    true alignment by the published length less this end's displacement.
     """
     der_by_rwy: dict[tuple[str, str], tuple[float, float]] = {}
 
@@ -55,7 +56,11 @@ def _build_der_lookup(
         recip = _reciprocal_rwy_end(clean)
         if recip and (arpt, f"RW{recip}") in ref_context.pg_runways:
             opp = ref_context.pg_runways[(arpt, f"RW{recip}")]
-            der_by_rwy[(arpt, rwy_id)] = (opp["thr_lat_deg"], opp["thr_lon_deg"])
+            end = (opp["thr_lat_deg"], opp["thr_lon_deg"])
+            if opp.get("displaced_ft"):
+                _, _, az = geodesic_inverse(info["thr_lat_deg"], info["thr_lon_deg"], *end)
+                end = geodesic_direct(*end, az, opp["displaced_ft"] * METERS_PER_FT)[:2]
+            der_by_rwy[(arpt, rwy_id)] = end
             continue
         brg = info.get("bearing_deg")
         length_ft = info.get("length_ft")
@@ -68,7 +73,8 @@ def _build_der_lookup(
                     mv = nasr_magvar.get(arpt, 0.0)
                 true_brg = wrap_heading_deg(brg + mv)
             dla, dlo, _ = geodesic_direct(
-                info["thr_lat_deg"], info["thr_lon_deg"], true_brg, length_ft * METERS_PER_FT
+                info["thr_lat_deg"], info["thr_lon_deg"], true_brg,
+                (length_ft - (info.get("displaced_ft") or 0)) * METERS_PER_FT,
             )
             der_by_rwy[(arpt, rwy_id)] = (dla, dlo)
         else:

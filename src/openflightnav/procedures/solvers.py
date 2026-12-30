@@ -47,6 +47,8 @@ ALL_ARINC_PATH_TERMINATORS: frozenset[str] = frozenset({
 # Standard nominal turn radius for distance-coded holds (1.0 NM ~ 180-200 KT TAS, 3 deg/s)
 DEFAULT_HOLD_TURN_RADIUS_NM: float = 1.0
 MAX_SAGITTA_M: float = 1.0
+# A straight CF this far off its published course is recorded in `data_anomalies`
+CF_COURSE_WARN_DEG: float = 10.0
 
 
 @dataclass
@@ -611,6 +613,13 @@ def solve_transition_legs(
                     else:
                         pts = geodesic_interpolate(start_pt[0], start_pt[1], fix_pt[0], fix_pt[1], max_sagitta_m=MAX_SAGITTA_M)
                         crs_dev = wrap_angle_deg(az2 - true_crs)
+                        anoms_cf: list[tuple[str, str, str, str, float | None]] = []
+                        if abs(crs_dev) > CF_COURSE_WARN_DEG:
+                            anoms_cf.append((
+                                "WARNING", "CF_COURSE_MISALIGNED", uid,
+                                f"Straight CF from {start_source} arrives {abs(crs_dev):.1f} deg off its published course",
+                                round(crs_dev, 4),
+                            ))
                         results.append(_make(
                             GeometryStatus.RESOLVED,
                             f"WGS84 course to fix ({start_source})",
@@ -621,6 +630,7 @@ def solve_transition_legs(
                                 "geodesic_az2_deg": round(az2, 4),
                                 "course_alignment_diff_deg": round(crs_dev, 4),
                             },
+                            anoms=anoms_cf,
                         ))
                 prev_end, prev_deterministic, prev_origin_kind, prev_was_ci_intercept = fix_pt, True, "PREV_END", False
             continue

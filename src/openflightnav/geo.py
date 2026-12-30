@@ -422,21 +422,15 @@ def geodesic_ray_intersection(
     d2e, d2n = math.sin(a2), math.cos(a2)
 
     det = d1e * (-d2n) - (-d2e) * d1n  # = d2e*d1n - d1e*d2n
-    if abs(det) < 1e-4:
-        return None  # Parallel or nearly collinear (< ~0.006 deg crossing angle)
-
-    s1 = (e2 * (-d2n) - (-d2e) * n2) / det
-    s2 = (d1e * n2 - e2 * d1n) / det
-
-    if s1 < -500.0 or s1 > max_dist_m * 1.2:
-        return None
-    if not allow_backward_ray2 and (s2 < -500.0 or s2 > max_dist_m * 1.2):
-        return None
-    if allow_backward_ray2 and abs(s2) > max_dist_m * 1.2:
-        return None
+    # The flat estimate is only a starting point: far away or at a shallow angle it can be off by
+    # more than the limits, or have no solution, where the ellipsoidal crossing is valid.
+    s1 = s2 = 0.0
+    if abs(det) >= 1e-4:
+        s1 = max(-max_dist_m, min(max_dist_m, (e2 * (-d2n) - (-d2e) * n2) / det))
+        s2 = max(-max_dist_m, min(max_dist_m, (d1e * n2 - e2 * d1n) / det))
 
     # Exact Newton-Raphson refinement on the WGS84 ellipsoid
-    for _ in range(12):
+    for _ in range(40):
         lat_a, lon_a, a_az = geodesic_direct_wgs84(lat1_deg, lon1_deg, az1_deg, s1)
         lat_b, lon_b, b_az = geodesic_direct_wgs84(lat2_deg, lon2_deg, az2_deg, s2)
         de, dn, _ = geodetic_to_enu(lat_b, lon_b, 0.0, lat_a, lon_a, 0.0)
@@ -455,8 +449,8 @@ def geodesic_ray_intersection(
         ds2 = (t1e * dn - de * t1n) / j_det
         s1 += ds1
         s2 += ds2
-        if abs(s1) > max_dist_m * 1.5 or abs(s2) > max_dist_m * 1.5:
-            return None
+        if abs(s1) > 5e6 or abs(s2) > 5e6:
+            return None  # Diverging: parallel, or the crossing is an ocean away
 
     # Final verification on WGS84 ellipsoid
     lat_a, lon_a, _ = geodesic_direct_wgs84(lat1_deg, lon1_deg, az1_deg, s1)

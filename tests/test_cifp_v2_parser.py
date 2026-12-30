@@ -13,16 +13,22 @@ Covers:
 
 from __future__ import annotations
 
+import sqlite3
 import zipfile
 from pathlib import Path
 
 from openflightnav import NavDatabase, compile_airac
 from openflightnav.compiler.cifp import (
+    CifpReferenceContext,
+    _airspace_ring,
     parse_arinc_course,
     parse_arinc_dist_or_time,
     parse_arinc_rnp,
     parse_arinc_vpa,
 )
+from openflightnav.geo import METERS_PER_FT, METERS_PER_NM, geodesic_direct, geodesic_distance_m
+from openflightnav.procedures.builder import _build_der_lookup
+from openflightnav.schema import create_tables
 
 
 def _pad132(s: str) -> str:
@@ -41,6 +47,58 @@ def test_arinc_field_parsers() -> None:
     assert parse_arinc_vpa("-300") == -3.0
     assert parse_arinc_vpa(" 000") == 0.0
     assert parse_arinc_vpa("    ") is None
+
+
+def _seg(via: str, lat=None, lon=None, arc_lat=None, arc_lon=None, dist=None) -> dict:
+    return {"seq": 10, "bvia": via, "lat": lat, "lon": lon, "arc_lat": arc_lat, "arc_lon": arc_lon, "arc_dist_nm": dist}
+
+
+def test_airspace_arcs_follow_their_center() -> None:
+    c = (40.0, -100.0)
+    n, e, s, w = (geodesic_direct(*c, az, 10 * METERS_PER_NM)[:2] for az in (0.0, 90.0, 180.0, 270.0))
+    # Two half circles: every point on the circle, both directions, no chord across it
+    for via, mid in (("R", e), ("L", w)):
+        ring, why = _airspace_ring([_seg(f"{via} ", *n, *c, 10.0), _seg(f"{via}E", *s, *c, 10.0)])
+        assert not why and ring[0] == ring[-1] and len(ring) > 70
+        assert all(abs(geodesic_distance_m(*c, la, lo) - 10 * METERS_PER_NM) < 1.0 for lo, la in ring)
+        # The first arc passes the side it turns through
+        assert min(geodesic_distance_m(*mid, la, lo) for lo, la in ring[: len(ring) // 2]) < 1_000.0
+    # An arc beside straight edges keeps its published corners
+    ring, _ = _airspace_ring([_seg("R ", *n, *c, 10.0), _seg("G ", *e), _seg("GE", *c)])
+    assert [round(e[1], 6), round(e[0], 6)] in ring and [-100.0, 40.0] in ring
+
+
+def test_incomplete_airspace_is_reported_not_guessed() -> None:
+    for segs in (
+        [_seg("CE", arc_lat=40.0, arc_lon=-100.0)],
+        [_seg("G ", 40.0, -100.0), _seg("GE", 41.0, -100.0)],
+        [_seg("R ", 40.0, -100.0), _seg("G ", 41.0, -100.0), _seg("GE", 41.0, -99.0)],
+    ):
+        ring, why = _airspace_ring(segs)
+        assert ring == [] and why
+
+
+def test_departure_end_is_the_pavement_end() -> None:
+    thr_a = (40.0, -100.0)
+    pavement_b = geodesic_direct(*thr_a, 90.0, 10_000 * METERS_PER_FT)[:2]
+    thr_b = geodesic_direct(*thr_a, 90.0, 8_500 * METERS_PER_FT)[:2]
+    # 9: no displacement. 27: displaced 1,500 ft. 18: no opposite end, displaced 1,000 ft.
+    ctx = CifpReferenceContext()
+    for end, (la, lo), length, brg, disp in (
+        ("09", thr_a, 10_000, 90.0, 0), ("27", thr_b, 10_000, 270.0, 1_500), ("18", thr_a, 5_000, 180.0, 1_000),
+    ):
+        ctx.pg_runways[("KTST", f"RW{end}")] = {
+            "rwy_end_clean": end, "thr_lat_deg": la, "thr_lon_deg": lo, "length_ft": length,
+            "bearing_deg": brg, "bearing_is_true": True, "displaced_ft": disp,
+        }
+    conn = sqlite3.connect(":memory:")
+    create_tables(conn)
+    der = _build_der_lookup(conn, ctx, {})
+    conn.close()
+    assert geodesic_distance_m(*der[("KTST", "RW09")], *pavement_b) < 1.0
+    assert geodesic_distance_m(*der[("KTST", "RW27")], *thr_a) < 1.0
+    end_18 = geodesic_direct(*thr_a, 180.0, 4_000 * METERS_PER_FT)[:2]
+    assert geodesic_distance_m(*der[("KTST", "RW18")], *end_18) < 1.0
 
 
 def test_cifp_missed_approach_split_dme_localizer_pn_and_missing_fix(tmp_path: Path) -> None:

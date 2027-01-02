@@ -69,7 +69,7 @@ def _make_tiny_archives(base_dir: Path) -> dict[str, Path]:
 
 def test_schema_v2_version_and_v1_dataclass_deserialization_compat() -> None:
     """Verify SightLine v1 tile caches (`ProcedureLeg(**v1_dict)`, `Navaid(**v1_dict)`) stay unbroken."""
-    assert SCHEMA_VERSION == "2.0.0"
+    assert SCHEMA_VERSION == "2.1.0"
 
     v1_leg_dict = {
         "id": 1,
@@ -125,14 +125,35 @@ def test_schema_version_negotiation_v1_v2_and_unsupported_v3(tmp_path: Path) -> 
     db_v2 = tmp_path / "openflightnav_v2.sqlite"
     compile_airac("2601", db_v2, nasr_zip=files["nasr"], cifp_zip=files["cifp"])
 
-    # 1. Schema v2 opens & validates cleanly
+    # 1. Schema v2.1 opens & validates cleanly
     val_v2 = validate_database(db_v2)
     assert val_v2.passed is True, val_v2.errors
     with NavDatabase(db_v2) as db:
+        assert db.schema_version == "2.1.0"
+        assert db.schema_major == 2
+        assert db.schema_minor == 1
+        assert db.has_localizers is True
+        assert db.has_gbas_paths is True
+        assert db.has_procedure_geometries is True
+
+    # 1b. Simulated Schema v2.0.0 database (without gbas_paths table) opens & validates cleanly
+    db_v20 = tmp_path / "openflightnav_v20_compat.sqlite"
+    db_v20.write_bytes(db_v2.read_bytes())
+    conn = sqlite3.connect(str(db_v20))
+    conn.execute("UPDATE build_metadata SET value = '2.0.0' WHERE key = 'schema_version'")
+    conn.execute("DROP TABLE gbas_paths")
+    conn.commit()
+    conn.close()
+
+    val_v20 = validate_database(db_v20)
+    assert val_v20.passed is True, val_v20.errors
+    with NavDatabase(db_v20) as db:
         assert db.schema_version == "2.0.0"
         assert db.schema_major == 2
-        assert db.has_localizers is True
-        assert db.has_procedure_geometries is True
+        assert db.schema_minor == 0
+        assert db.has_gbas_paths is False
+        assert db.get_gbas_paths("KDVT") == []
+        assert len(db.get_procedures("KDVT")) == 1
 
     # 2. Simulated legacy Schema v1 database (without localizers / procedure_leg_geometries)
     db_v1 = tmp_path / "openflightnav_v1_legacy.sqlite"

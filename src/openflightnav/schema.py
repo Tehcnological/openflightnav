@@ -1,4 +1,4 @@
-"""OpenFlightNav SQLite + R-Tree Schema v2 DDL (additive-compatible with Schema v1).
+"""OpenFlightNav SQLite + R-Tree Schema v2.1 DDL (additive-compatible with Schema v1 & v2.0).
 
 Designed for deterministic, single-file, offline spatial queries across Python,
 SQLite CLI, Rust, Go, and browser WASM (`wa-sqlite`) consumers.
@@ -15,13 +15,22 @@ Schema v2 (`2.0.0`) evolution from v1 (`1.0.0`):
     `CONDITIONAL`, `AMBIGUOUS`, `UNSUPPORTED`, `MISSING_REQUIRED_DATA`), magnetic
     variation provenance, and strictly NULL `geometry_geojson` for conditional or
     underdetermined legs.
+
+Schema v2.1 (`2.1.0`) additive evolution from v2.0 (`2.0.0`):
+  - Trailing additive `navaids.nav_scope` (`ENROUTE` | `TERMINAL` | `ENROUTE_AND_TERMINAL`)
+    supporting deduplication of physical `DB`/`PN` NDB duplicates.
+  - Trailing additive `procedure_legs.arinc_wp_desc_role` (preserving `'FACF'` for ARINC 424
+    col 43 `'I'` while keeping `fix_role` 100% backward-compatible), `msa_center_fix*`
+    (separating non-RF MSA centers from RF `center_fix`), and `rec_navaid_dme_bias_nm`.
+  - Trailing additive `procedure_leg_geometries.arinc_wp_desc_role`.
+  - New additive `gbas_paths` table for ARINC 424 `PT` GBAS/GLS records.
 """
 
 from __future__ import annotations
 
 import sqlite3
 
-SCHEMA_VERSION = "2.0.0"
+SCHEMA_VERSION = "2.1.0"
 SUPPORTED_SCHEMA_MAJORS: tuple[int, ...] = (1, 2)
 
 
@@ -180,7 +189,9 @@ CREATE TABLE navaids (
     dme_lon_deg REAL,
     dme_elev_ft REAL,
     station_decl_deg REAL,
-    dme_bias_nm REAL
+    dme_bias_nm REAL,
+    -- Schema v2.1 additive column (DB/PN scope & deduplication)
+    nav_scope TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE localizers (
@@ -203,6 +214,27 @@ CREATE TABLE localizers (
     station_decl_deg REAL,
     gs_elev_ft REAL,
     tch_ft REAL,
+    source_id TEXT NOT NULL
+);
+
+CREATE TABLE gbas_paths (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    area_code TEXT NOT NULL,
+    airport_id TEXT NOT NULL,
+    icao_region TEXT NOT NULL,
+    gls_ref_path_ident TEXT NOT NULL,
+    category TEXT NOT NULL,
+    gls_channel INTEGER,
+    runway_id TEXT NOT NULL,
+    approach_bearing_deg REAL,
+    approach_bearing_is_true INTEGER NOT NULL DEFAULT 0,
+    station_lat_deg REAL NOT NULL,
+    station_lon_deg REAL NOT NULL,
+    station_ident TEXT NOT NULL,
+    glidepath_angle_deg REAL,
+    mag_var_deg REAL,
+    station_elev_ft REAL,
+    service_volume_radius_nm INTEGER,
     source_id TEXT NOT NULL
 );
 
@@ -291,7 +323,13 @@ CREATE TABLE procedure_legs (
     route_qual2 TEXT NOT NULL DEFAULT '',
     los_flags TEXT NOT NULL DEFAULT '',
     cifp_record_no INTEGER,
-    cifp_cycle_date TEXT NOT NULL DEFAULT ''
+    cifp_cycle_date TEXT NOT NULL DEFAULT '',
+    -- Schema v2.1 strictly trailing additive columns
+    arinc_wp_desc_role TEXT NOT NULL DEFAULT '',
+    msa_center_fix TEXT NOT NULL DEFAULT '',
+    msa_center_fix_region TEXT NOT NULL DEFAULT '',
+    msa_center_fix_sec TEXT NOT NULL DEFAULT '',
+    rec_navaid_dme_bias_nm REAL
 );
 
 CREATE TABLE procedure_leg_geometries (
@@ -329,7 +367,9 @@ CREATE TABLE procedure_leg_geometries (
     geometry_geojson TEXT,
     parameters_json TEXT NOT NULL DEFAULT '{}',
     assumptions_json TEXT NOT NULL DEFAULT '{}',
-    source_id TEXT NOT NULL
+    source_id TEXT NOT NULL,
+    -- Schema v2.1 strictly trailing additive column
+    arinc_wp_desc_role TEXT NOT NULL DEFAULT ''
 );
 
 CREATE TABLE fas_blocks (
@@ -416,6 +456,8 @@ CREATE INDEX idx_rmk_arpt ON airport_remarks(arpt_id);
 CREATE INDEX idx_nav_ident ON navaids(ident);
 CREATE INDEX idx_loc_arpt ON localizers(airport_id, runway_id);
 CREATE INDEX idx_loc_ident ON localizers(airport_id, loc_ident);
+CREATE INDEX idx_gbas_arpt ON gbas_paths(airport_id, runway_id);
+CREATE INDEX idx_gbas_ident ON gbas_paths(airport_id, gls_ref_path_ident);
 CREATE INDEX idx_wp_ident ON waypoints(ident);
 CREATE INDEX idx_wp_arpt ON waypoints(airport_id);
 CREATE INDEX idx_awy_route ON airways(route_id, seq_no);

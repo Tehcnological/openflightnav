@@ -4,20 +4,22 @@
 
 ---
 
-## 1. Schema v2 (`2.0.0`) Additive Compatibility & Version Negotiation
+## 1. Schema v2.1 (`2.1.0`) Additive Compatibility & Version Negotiation
 
-OpenFlightNav Schema v2 (`SCHEMA_VERSION = "2.0.0"`) is **strictly additive** over Schema v1 (`1.0.0`):
+OpenFlightNav Schema v2.1 (`SCHEMA_VERSION = "2.1.0"`) is **strictly additive** over Schema v1 (`1.0.0`) and Schema v2.0 (`2.0.0`):
 
-- **Existing v1 tables & column positions preserved:** All 16 Schema v1 tables (`airports`, `runways`, `runway_ends`, `frequencies`, `airport_remarks`, `navaids`, `waypoints`, `airways`, `procedure_legs`, `fas_blocks`, `airspace_volumes`, `obstacles`, `magnetic_model`, `build_metadata`, `source_provenance`, `data_anomalies`) and 6 R-Trees remain in place with existing v1 columns in identical order.
-- **Additive columns on `navaids`:** `dme_lat_deg`, `dme_lon_deg`, `dme_elev_ft`, `station_decl_deg`, `dme_bias_nm` (preserving split VOR/DME antennas and true station declination).
-- **Additive columns on `procedure_legs`:** 36 ARINC 424-18 columns (`fix_sec`, `wp_desc`, `is_flyover`, `is_end_of_route`, `fix_role`, `turn_dir_valid`, `rnp_nm`, `rec_navaid*`, `arc_radius_nm`, `theta_deg`, `rho_nm`, `course_deg`, `course_is_true`, `route_dist_nm`, `hold_time_min`, `alt1_ref`, `alt2_ref`, `trans_alt_ft`, `speed_desc`, `vpa_deg`, `center_fix*`, `route_qual1/2`, `los_flags`, `cifp_record_no`, `cifp_cycle_date`).
+- **Existing v1 & v2.0 tables & column positions preserved:** All 16 Schema v1 tables (`airports`, `runways`, `runway_ends`, `frequencies`, `airport_remarks`, `navaids`, `waypoints`, `airways`, `procedure_legs`, `fas_blocks`, `airspace_volumes`, `obstacles`, `magnetic_model`, `build_metadata`, `source_provenance`, `data_anomalies`), 6 v1 R-Trees, and all v2.0 tables (`localizers`, `procedure_leg_geometries`, `rtree_procedure_geoms`) remain in place with existing columns in identical order.
+- **Additive columns on `navaids`:** v2.0 (`dme_lat_deg`, `dme_lon_deg`, `dme_elev_ft`, `station_decl_deg`, `dme_bias_nm`) + v2.1 trailing `nav_scope` (`ENROUTE` | `TERMINAL` | `ENROUTE_AND_TERMINAL`, supporting physical `DB`/`PN` NDB deduplication).
+- **Additive columns on `procedure_legs`:** 36 v2.0 ARINC 424-18 columns + v2.1 trailing columns (`arinc_wp_desc_role` preserving `'FACF'` for col 43 `'I'` while keeping `fix_role` backward-compatible; `msa_center_fix`, `msa_center_fix_region`, `msa_center_fix_sec` separating non-RF MSA centers from RF `center_fix`; and `rec_navaid_dme_bias_nm`).
+- **Additive column on `procedure_leg_geometries`:** v2.1 trailing `arinc_wp_desc_role`.
 - **New tables & spatial index:**
   - `localizers` (`PI` records: localizer/glideslope antenna coordinates, bearing, width, glideslope angle, TCH, and localizer station declination).
+  - `gbas_paths` (`PT` records in v2.1: GBAS/GLS reference path ident, channel, runway, bearing, station coordinates, glidepath angle, and magnetic variation).
   - `procedure_leg_geometries` + `rtree_procedure_geoms` (1:1 with `procedure_legs` via `leg_id` and deterministic `leg_uid`).
 - **Schema version negotiation (`NavDatabase` & `validate_database`):**
   - `SUPPORTED_SCHEMA_MAJORS = (1, 2)`.
-  - `NavDatabase` negotiates `build_metadata['schema_version']` on open: reads both v1 and v2 databases cleanly, exposes `db.schema_version`, `db.schema_major`, `db.has_localizers`, `db.has_procedure_geometries`, and rejects unsupported future major versions (e.g. `3.0.0`) with `ValueError`.
-  - All additive fields on `ProcedureLeg` and `Navaid` dataclasses have defaults at the end so v1 keyword deserializers (`ProcedureLeg(**v1_dict)`) remain 100% compatible.
+  - `NavDatabase` negotiates `build_metadata['schema_version']` on open: reads `1.0.0`, `2.0.0`, and `2.1.0` databases cleanly, exposes `db.schema_version`, `db.schema_major`, `db.schema_minor`, `db.has_localizers`, `db.has_gbas_paths`, `db.has_procedure_geometries`, and rejects unsupported future major versions (e.g. `3.0.0`) with `ValueError`.
+  - All additive fields on `ProcedureLeg`, `ProcedureLegGeometry`, and `Navaid` dataclasses have trailing defaults so v1 and v2.0 keyword deserializers (`ProcedureLeg(**v1_dict)`, `Navaid(**v1_dict)`) remain 100% compatible.
 
 ---
 
@@ -42,12 +44,17 @@ Every row in `procedure_leg_geometries` carries an explicit `geom_status` (`Geom
 
 | Status | `geometry_geojson` | Semantics | Path Terminators |
 |---|---|---|---|
-| `RESOLVED` | WGS84 GeoJSON (`Point` / `LineString` / `MultiLineString`) | Geodetically unique path defined by published fixes, courses, or radii | `IF`, `TF`, `CF`, `RF`, `AF`, `FC`, `FD`, `CD`, `CI`, `CR`, anchored `DF` |
-| `RESOLVED_NOMINAL` | WGS84 GeoJSON (`LineString` / `MultiLineString`) | Published leg distance with documented nominal `1.0 NM` turn radius in `assumptions_json` | Distance-coded `HM`, `HF` |
-| `CONDITIONAL` | **`NULL` (strictly enforced by validator)** | Termination or lateral track depends on climb gradient, wind, airspeed, or ATC vectors; full ray/target/pattern metadata preserved in `parameters_json` | `CA`, `VA`, `FA`, `FM`, `VM`, `VI`, `VD`, `VR`, `HA`, time-coded `HM`/`HF`, `PI`, unanchored `DF`/`TF`/`CF`/`RF` |
-| `AMBIGUOUS` | **`NULL`** | Parallel/no-forward intercept or contradictory published geometry (`> 500 m` RF asymmetry) | Edge cases audited in `data_anomalies` |
+| `RESOLVED` | WGS84 GeoJSON (`Point` / `LineString` / `MultiLineString`) | Geodetically unique path defined by published fixes, courses, or radii | `IF`, `TF`, aligned deterministic `CF`, `RF`, anchored `AF`, `FC`, `FD`, `CD`, `CI`, `CR` |
+| `RESOLVED_NOMINAL` | WGS84 GeoJSON (`LineString` / `MultiLineString`) | Nominal WGS84 reference path with explicit assumptions in `assumptions_json` (`is_nominal: true` in GeoJSON export) | Distance-coded `HM`/`HF` (`1.0 NM` turn radius), post-conditional/unanchored back-projected `CF`, misaligned (`10°–90°`) `CF` chords, post-conditional `BOUNDARY_RADIAL` `AF`, small aligned (`<= 45°`) anchored `DF` |
+| `CONDITIONAL` | **`NULL` (strictly enforced by validator)** | Termination or lateral track depends on climb gradient, wind, airspeed, turn dynamics, or ATC vectors; full ray/target/pattern metadata preserved in `parameters_json` | `CA`, `VA`, `FA`, `FM`, `VM`, `VI`, `VD`, `VR`, `HA`, time-coded `HM`/`HF`, `PI`, unanchored `DF`/`TF`/`CF`/`RF`, large-turn (`> 45°`) or opposite-`turn_dir` anchored `DF` |
+| `AMBIGUOUS` | **`NULL`** | Parallel/no-forward intercept or contradictory published geometry (`> 500 m` RF asymmetry, `> 90°` CF contradiction, `> 1 km` AF endpoint mismatch) | Edge cases audited in `data_anomalies` |
 | `UNSUPPORTED` | **`NULL`** | Unrecognized path terminator (`0` across FAA AIRAC 2601 & 2613) | Out-of-scope codes |
-| `MISSING_REQUIRED_DATA` | **`NULL`** | Genuine FAA source omission (never fabricated; audited in `data_anomalies`) | e.g., `KAVL I17/L17 WEAKS` (2613), `KDAF R36 CMY` |
+| `MISSING_REQUIRED_DATA` | **`NULL`** | Genuine FAA source omission or direct dependent leg (`PREDECESSOR_MISSING_REQUIRED_DATA`; never fabricated; audited in `data_anomalies`) | e.g., `KAVL I17/L17 WEAKS` (2613), `KDAF R36 CMY` |
+
+### Geometric Modeling Boundaries (Explicitly Documented)
+- **Unfilleted Fly-By Centerline Vertices:** `RESOLVED` `TF`/`CF` sequences represent exact WGS84 fix-to-fix centerline geodesics without aircraft-speed-dependent fly-by turn-anticipation fillets or fly-over overshoot arcs.
+- **Flat 3D Z Attachment (`include_3d_z=True`):** Optional GeoJSON 3D Z coordinates attach the leg's `alt1_ft` (converted to meters) uniformly across all vertices of that leg (`[lon, lat, alt_m]`); it is a constant per-leg reference altitude rather than a continuous vertical profile ramp.
+- **DME Ground vs. Slant Range Approximation:** `AF`, `CD`, `FD`, and `VD` solve DME distances (adjusted by `dme_bias_nm` when non-zero) as WGS84 ellipsoidal ground distances around the DME antenna (`_dme_center`); slant-range-to-ground-range foreshortening as a function of aircraft altitude above DME elevation is not modeled in 2D planform geometry.
 
 ### Opt-In Visualization Helper (Never Mixed with Resolved Geometry)
 
@@ -70,13 +77,18 @@ Calling `approximate_conditional_leg_display()` on a `RESOLVED` leg raises `Valu
 ## 4. Downstream Integration Contracts (Coordinate Before Editing Downstream Repos)
 
 ### 4.1 SkyCake (`export_skycake_procedures` / `export_procedure_geojson`)
-- **Contract ID:** `openflightnav.procedure_geometry.v2`
-- **Format:** RFC 7946 GeoJSON `FeatureCollection` with optional `[lon, lat, alt_m]` Z coordinates (`include_3d_z=True`) and antimeridian-split `MultiLineString` geometries.
+- **Contract ID:** `openflightnav.procedure_geometry.v2` (`metadata.contract_minor = 1`, `metadata.schema_version = "2.1.0"`)
+- **Format:** Strictly RFC 7946 GeoJSON `FeatureCollection` (`[-180, 180]` longitudes; antimeridian-split `MultiLineString` geometries) with optional `[lon, lat, alt_m]` Z coordinates (`include_3d_z=True`).
+- **Additive `v2.1` Metadata Fields:** `metadata.contract_minor` (`1`), `metadata.schema_version`, `metadata.airport_mag_var_deg`, `metadata.effective_start_utc`, `metadata.effective_end_utc`.
 - **Strict Layer Separation:**
-  - `properties.layer == "procedure_leg"` (`is_approximation: false`): authoritative `RESOLVED` and `RESOLVED_NOMINAL` trajectories.
+  - `properties.layer == "procedure_leg"` (`is_approximation: false`): authoritative `RESOLVED` (`is_nominal: false`) and `RESOLVED_NOMINAL` (`is_nominal: true`, `nominal_assumptions: {...}`) trajectories.
   - `properties.layer == "procedure_leg_conditional_metadata"` (`is_approximation: false`): anchor points + full structured `parameters` for `CONDITIONAL` legs.
   - `properties.layer == "procedure_display_approximation"` (`is_approximation: true`): emitted ONLY when `include_display_approximations=True`, carrying `approximation_kind`, `approximation_assumptions`, and `approximation_disclaimer`.
-- **Metadata included per feature:** `leg_uid`, `proc_type`, `proc_id`, `route_type`, `transition_id`, `seq_no`, `path_term`, `fix_ident`, `fix_role`, `is_missed_approach`, `is_flyover`, `geom_status`, `mag_var_used_deg`, `mag_var_source`, `true_course_deg`, `length_m`, `arc_radius_m`, `arc_sweep_deg`, `alt_desc`, `alt1_ft`, `alt2_ft`, `speed_kt`, `speed_desc`, `vpa_deg`, `rnp_nm`, `source_id`.
+- **Metadata included per feature:** `leg_uid`, `proc_type`, `proc_id`, `route_type`, `transition_id`, `seq_no`, `path_term`, `fix_ident`, `fix_role` (backward-compatible `"IAF"|"IF"|"FAF"|"MAP"|"MAHP"|"RWY"|""`), `arinc_wp_desc_role` (exact ARINC 424 col 43 role preserving `"FACF"` and `"IAF_FACF"`), `is_missed_approach`, `is_flyover`, `geom_status`, `mag_var_used_deg`, `mag_var_source`, `true_course_deg`, `length_m`, `arc_radius_m`, `arc_sweep_deg`, `alt_desc`, `alt1_ft`, `alt2_ft`, `speed_kt`, `speed_desc`, `vpa_deg`, `rnp_nm`, `source_id`, `parameters`, `assumptions`, `approximation_assumptions`.
+
+### 4.1b Regional Map Export (`NavDatabase.export_region_geojson`)
+- **Contract ID:** `openflightnav.region_geojson.v1` (`metadata.schema_version`).
+- Supports configurable `airspace_limit` (default `100`).
 
 ### 4.2 SightLine (`NavDatabase` + `SightLineAdapter`)
 - **Backward Compatibility Verified:** `12/12` tests in `experiments/phase5/04-openflightnav-context/test_ofn_adapter.py` pass unchanged against Schema v2 databases under BOTH SightLine's existing `v0.1.0` wheel and the upgraded `v2` SDK.

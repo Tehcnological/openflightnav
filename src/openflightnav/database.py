@@ -22,6 +22,7 @@ from openflightnav.types import (
     DataQuality,
     FasBlock,
     Frequency,
+    GbasPath,
     GeometryStatus,
     Localizer,
     MagneticField,
@@ -115,8 +116,16 @@ class NavDatabase:
         return self._schema_version_tuple[0]
 
     @property
+    def schema_minor(self) -> int:
+        return self._schema_version_tuple[1]
+
+    @property
     def has_localizers(self) -> bool:
         return "localizers" in self._tables()
+
+    @property
+    def has_gbas_paths(self) -> bool:
+        return "gbas_paths" in self._tables()
 
     @property
     def has_procedure_geometries(self) -> bool:
@@ -431,6 +440,7 @@ class NavDatabase:
                         dme_elev_ft=self._opt(r, "dme_elev_ft"),
                         station_decl_deg=self._opt(r, "station_decl_deg"),
                         dme_bias_nm=self._opt(r, "dme_bias_nm"),
+                        nav_scope=self._opt(r, "nav_scope", ""),
                     ),
                 ))
         out.sort(key=lambda x: (x[0], x[1].ident))
@@ -570,6 +580,11 @@ class NavDatabase:
                 los_flags=self._opt(r, "los_flags", ""),
                 cifp_record_no=self._opt(r, "cifp_record_no"),
                 cifp_cycle_date=self._opt(r, "cifp_cycle_date", ""),
+                arinc_wp_desc_role=self._opt(r, "arinc_wp_desc_role", ""),
+                msa_center_fix=self._opt(r, "msa_center_fix", ""),
+                msa_center_fix_region=self._opt(r, "msa_center_fix_region", ""),
+                msa_center_fix_sec=self._opt(r, "msa_center_fix_sec", ""),
+                rec_navaid_dme_bias_nm=self._opt(r, "rec_navaid_dme_bias_nm"),
             )
             for r in rows
         ]
@@ -603,6 +618,38 @@ class NavDatabase:
                 station_decl_deg=r["station_decl_deg"],
                 gs_elev_ft=r["gs_elev_ft"],
                 tch_ft=r["tch_ft"],
+                source_id=r["source_id"],
+            )
+            for r in rows
+        ]
+
+    def get_gbas_paths(self, airport_id: str) -> list[GbasPath]:
+        """Return published CIFP `PT` GBAS/GLS reference paths for an airport (Schema v2.1)."""
+        if not self.has_gbas_paths:
+            return []
+        rows = self._conn.execute(
+            "SELECT * FROM gbas_paths WHERE airport_id = ? ORDER BY runway_id, gls_ref_path_ident",
+            (airport_id.strip().upper(),),
+        ).fetchall()
+        return [
+            GbasPath(
+                id=r["id"],
+                area_code=r["area_code"],
+                airport_id=r["airport_id"],
+                icao_region=r["icao_region"],
+                gls_ref_path_ident=r["gls_ref_path_ident"],
+                category=r["category"],
+                gls_channel=r["gls_channel"],
+                runway_id=r["runway_id"],
+                approach_bearing_deg=r["approach_bearing_deg"],
+                approach_bearing_is_true=bool(r["approach_bearing_is_true"]),
+                station_lat_deg=r["station_lat_deg"],
+                station_lon_deg=r["station_lon_deg"],
+                station_ident=r["station_ident"],
+                glidepath_angle_deg=r["glidepath_angle_deg"],
+                mag_var_deg=r["mag_var_deg"],
+                station_elev_ft=r["station_elev_ft"],
+                service_volume_radius_nm=r["service_volume_radius_nm"],
                 source_id=r["source_id"],
             )
             for r in rows
@@ -651,6 +698,7 @@ class NavDatabase:
             parameters_json=r["parameters_json"],
             assumptions_json=r["assumptions_json"],
             source_id=r["source_id"],
+            arinc_wp_desc_role=NavDatabase._opt(r, "arinc_wp_desc_role", ""),
         )
 
     def get_procedure_geometries(
@@ -891,6 +939,7 @@ class NavDatabase:
         *,
         include_airspace: bool = True,
         include_runway_surfaces: bool = True,
+        airspace_limit: int = 100,
     ) -> dict[str, Any]:
         """Export a language-independent GeoJSON FeatureCollection for web maps and GIS tools."""
         features: list[dict[str, Any]] = []
@@ -945,7 +994,7 @@ class NavDatabase:
                 },
             })
         if include_airspace:
-            for v in self.nearby_airspace(lat_deg, lon_deg, radius_nm, limit=100):
+            for v in self.nearby_airspace(lat_deg, lon_deg, radius_nm, limit=airspace_limit):
                 features.append({
                     "type": "Feature",
                     "geometry": json.loads(v.polygon_geojson),
@@ -965,6 +1014,8 @@ class NavDatabase:
         return {
             "type": "FeatureCollection",
             "metadata": {
+                "contract": "openflightnav.region_geojson.v1",
+                "schema_version": self.schema_version,
                 "generator": "openflightnav",
                 "airac_cycle": self.airac_cycle,
                 "effective_start_utc": self.effective_start_utc,

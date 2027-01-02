@@ -44,6 +44,7 @@ from openflightnav.types import (
     DisplayApproximation,
     FasBlock,
     Frequency,
+    GbasPath,
     GeometryStatus,
     LicenseClass,
     Localizer,
@@ -61,7 +62,7 @@ from openflightnav.types import (
 )
 from openflightnav.validation import ValidationResult, validate_database
 
-__version__ = "0.2.2"
+__version__ = "0.3.0"
 
 __all__ = [
     "__version__",
@@ -85,6 +86,7 @@ __all__ = [
     "DisplayProfile",
     "FasBlock",
     "Frequency",
+    "GbasPath",
     "GeometryStatus",
     "IGRFModel",
     "LicenseClass",

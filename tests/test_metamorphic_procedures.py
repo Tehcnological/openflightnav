@@ -146,7 +146,8 @@ def _build_full_resolved_chain(base_lat: float, base_lon: float) -> list[dict[st
     rf_start = geodesic_direct(c_lat, c_lon, 10.0, 5.0 * METERS_PER_NM)[:2]
     rf_end = geodesic_direct(c_lat, c_lon, 110.0, 5.0 * METERS_PER_NM)[:2]
     tf_end = geodesic_direct(rf_end[0], rf_end[1], 195.0, 6.0 * METERS_PER_NM)[:2]
-    df_end = geodesic_direct(tf_end[0], tf_end[1], 280.0, 5.0 * METERS_PER_NM)[:2]
+    fc_end = geodesic_direct(tf_end[0], tf_end[1], 85.0, 4.5 * METERS_PER_NM)[:2]
+    df_end = geodesic_direct(fc_end[0], fc_end[1], 100.0, 5.0 * METERS_PER_NM)[:2]
 
     # Split VOR / DME
     vor_pt = (base_lat, base_lon)

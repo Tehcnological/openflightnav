@@ -50,7 +50,11 @@ class CifpReferenceContext:
     pa_airports: dict[str, dict[str, Any]] = field(default_factory=dict)
     pg_runways: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
     navaid_station_decl: dict[tuple[str, str, str], float] = field(default_factory=dict)
+    paired_dme_station_decl: dict[tuple[str, str, str], float] = field(default_factory=dict)
+    navaid_dme_bias: dict[tuple[str, str, str], float] = field(default_factory=dict)
+    navaid_nav_class: dict[tuple[str, str, str], str] = field(default_factory=dict)
     localizers: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
+    gbas_paths: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
 def _is_ascii_digits(s: str) -> bool:
@@ -232,7 +236,7 @@ def _parse_int(raw: str) -> int | None:
 
 
 def _parse_fix_role(wp_desc: str) -> str:
-    """Map ARINC 424-18 §5.17 4-char Waypoint Description Code -> canonical fix role."""
+    """Map ARINC 424-18 §5.17 4-char Waypoint Description Code -> backward-compatible fix role."""
     if len(wp_desc) < 4:
         return ""
     c4 = wp_desc[3]
@@ -240,6 +244,30 @@ def _parse_fix_role(wp_desc: str) -> str:
         return "IAF"
     if c4 in ("B", "I"):
         return "IF"
+    if c4 == "F":
+        return "FAF"
+    if c4 == "M":
+        return "MAP"
+    if c4 == "H":
+        return "MAHP"
+    if wp_desc[0] == "G":
+        return "RWY"
+    return ""
+
+
+def _parse_arinc_wp_desc_role(wp_desc: str) -> str:
+    """Map ARINC 424-18 §5.17 col 43 Waypoint Description Code -> exact ARINC role (preserves FACF)."""
+    if len(wp_desc) < 4:
+        return ""
+    c4 = wp_desc[3]
+    if c4 in ("A", "C"):
+        return "IAF"
+    if c4 == "D":
+        return "IAF_FACF"
+    if c4 == "B":
+        return "IF"
+    if c4 == "I":
+        return "FACF"
     if c4 == "F":
         return "FAF"
     if c4 == "M":
@@ -340,7 +368,14 @@ def ingest_cifp_zip(
     ctx = ref_context if ref_context is not None else CifpReferenceContext()
 
     nav_rows: list[tuple] = []
+    # Deduplicate physical DB/PN NDB records by (region, ident, freq, lat_u6, lon_u6)
+    ndb_physical: dict[tuple[str, str, str, int, int], dict[str, Any]] = {}
+    # DME-capable VHF records indexed by (region, ident) for NDB/DME (DB + D ) pairing
+    dme_capable_by_reg_ident: dict[
+        tuple[str, str], list[tuple[float, float, float | None, float | None, str]]
+    ] = defaultdict(list)
     loc_rows: list[tuple] = []
+    gbas_rows: list[tuple] = []
     wp_rows: list[tuple] = []
     awy_rows: list[tuple] = []
     proc_raw: list[dict[str, Any]] = []
@@ -412,12 +447,40 @@ def ingest_cifp_zip(
                     # For VHF navaids, col 75-79 is station declination; for NDB it is magnetic variation
                     station_decl = mag_var if sub == " " else None
                     name = line[93:123].strip()
-                    nav_rows.append((
-                        area, "VHF" if sub == " " else "NDB", ident, region,
-                        freq, nclass, lat, lon, mag_var, name, source_id,
-                        dme_lat, dme_lon, dme_elev_ft, station_decl, dme_bias_nm,
-                    ))
                     sec2 = "D " if sub == " " else "DB"
+                    if sub == " ":
+                        nav_rows.append((
+                            area, "VHF", ident, region,
+                            freq, nclass, lat, lon, mag_var, name, source_id,
+                            dme_lat, dme_lon, dme_elev_ft, station_decl, dme_bias_nm,
+                            "ENROUTE",
+                        ))
+                        ctx.navaid_nav_class[(sec2, region, ident)] = nclass
+                        if dme_bias_nm is not None:
+                            ctx.navaid_dme_bias[(sec2, region, ident)] = dme_bias_nm
+                        if dme_lat is not None and dme_lon is not None:
+                            dme_capable_by_reg_ident[(region, ident)].append(
+                                (dme_lat, dme_lon, station_decl, dme_bias_nm, nclass)
+                            )
+                    else:
+                        ndb_key = (region, ident, freq, round(lat * 1_000_000), round(lon * 1_000_000))
+                        existing = ndb_physical.get(ndb_key)
+                        if existing is None:
+                            ndb_physical[ndb_key] = {
+                                "area": area, "ident": ident, "region": region, "freq": freq,
+                                "nclass": nclass, "lat": lat, "lon": lon, "mag_var": mag_var,
+                                "name": name, "nav_scope": "ENROUTE",
+                            }
+                        else:
+                            # Merge DB over existing PN record -> ENROUTE_AND_TERMINAL (prefer richer DB class)
+                            existing["area"] = area
+                            existing["nclass"] = nclass or existing["nclass"]
+                            if mag_var is not None:
+                                existing["mag_var"] = mag_var
+                            if name:
+                                existing["name"] = name
+                            if existing["nav_scope"] == "TERMINAL":
+                                existing["nav_scope"] = "ENROUTE_AND_TERMINAL"
                     fix_by_sec[(sec2, "", region, ident)] = (lat, lon)
                     fix_by_arpt_reg[("", region, ident)] = (lat, lon)
                     fix_by_reg[(region, ident)] = (lat, lon)
@@ -445,11 +508,21 @@ def ingest_cifp_zip(
                         continue
                     mag_var = parse_arinc_mag_var(line[74:79])
                     name = line[93:123].strip()
-                    nav_rows.append((
-                        area, "NDB", ident, region,
-                        freq, nclass, lat, lon, mag_var, name, source_id,
-                        None, None, None, None, None,
-                    ))
+                    ndb_key = (region, ident, freq, round(lat * 1_000_000), round(lon * 1_000_000))
+                    existing = ndb_physical.get(ndb_key)
+                    if existing is None:
+                        ndb_physical[ndb_key] = {
+                            "area": area, "ident": ident, "region": region, "freq": freq,
+                            "nclass": nclass, "lat": lat, "lon": lon, "mag_var": mag_var,
+                            "name": name, "nav_scope": "TERMINAL",
+                        }
+                    else:
+                        if existing["nav_scope"] == "ENROUTE":
+                            existing["nav_scope"] = "ENROUTE_AND_TERMINAL"
+                        if existing["mag_var"] is None and mag_var is not None:
+                            existing["mag_var"] = mag_var
+                        if not existing["name"] and name:
+                            existing["name"] = name
                     fix_by_sec[("PN", arpt, region, ident)] = (lat, lon)
                     fix_by_sec[("PN", "", region, ident)] = (lat, lon)
                     fix_by_arpt_reg[(arpt, region, ident)] = (lat, lon)
@@ -608,6 +681,55 @@ def ingest_cifp_zip(
                     if station_decl is not None:
                         ctx.navaid_station_decl[("PI", region, loc_ident)] = station_decl
 
+                # 4d. GBAS / GLS Reference Paths (PT, ARINC 424-18 §4.1.29)
+                elif sec == "P" and sub2 == "T":
+                    if line[21:22] not in ("0", "1"):
+                        continue
+                    arpt = line[6:10].strip()
+                    region = line[10:12].strip()
+                    gls_ident = line[13:17].strip()
+                    cat = line[17:18].strip()
+                    gls_channel = _parse_int(line[22:27])
+                    rwy_id = line[27:32].strip()
+                    app_brg, app_brg_true = parse_arinc_course(line[51:55])
+                    st_lat = parse_arinc_lat(line[55:64])
+                    st_lon = parse_arinc_lon(line[64:74])
+                    if st_lat is None or st_lon is None or not gls_ident:
+                        continue
+                    st_ident = line[74:78].strip()
+                    gpa_raw = _parse_int(line[87:90])
+                    gpa_deg = (gpa_raw / 100.0) if gpa_raw is not None else None
+                    mag_var = parse_arinc_mag_var(line[90:95])
+                    st_elev_raw = _parse_int(line[97:102])
+                    st_elev_ft = float(st_elev_raw) if st_elev_raw is not None else None
+                    svr_nm = _parse_int(line[102:105])
+                    gbas_rows.append((
+                        area, arpt, region, gls_ident, cat, gls_channel, rwy_id,
+                        app_brg, 1 if app_brg_true else 0,
+                        st_lat, st_lon, st_ident, gpa_deg, mag_var, st_elev_ft, svr_nm,
+                        source_id,
+                    ))
+                    fix_by_sec[("PT", arpt, region, gls_ident)] = (st_lat, st_lon)
+                    fix_by_sec[("PT", "", region, gls_ident)] = (st_lat, st_lon)
+                    fix_by_arpt_reg[(arpt, region, gls_ident)] = (st_lat, st_lon)
+                    nav_by_reg_fallback[(region, gls_ident)].append(("PT", (st_lat, st_lon), None))
+                    ctx.gbas_paths[(arpt, gls_ident)] = {
+                        "airport_id": arpt,
+                        "region": region,
+                        "gls_ref_path_ident": gls_ident,
+                        "gls_channel": gls_channel,
+                        "runway_id": rwy_id,
+                        "approach_bearing_deg": app_brg,
+                        "approach_bearing_is_true": app_brg_true,
+                        "station_lat_deg": st_lat,
+                        "station_lon_deg": st_lon,
+                        "station_ident": st_ident,
+                        "glidepath_angle_deg": gpa_deg,
+                        "mag_var_deg": mag_var,
+                    }
+                    if mag_var is not None:
+                        ctx.navaid_station_decl[("PT", region, gls_ident)] = mag_var
+
                 # 5. Enroute Airways (ER)
                 elif sec == "E" and sub == "R":
                     if line[38:39] not in ("0", "1"):
@@ -620,6 +742,10 @@ def ingest_cifp_zip(
                     rtype = line[43:44].strip()
                     min_alt = line[83:88].strip()
                     max_alt = line[93:98].strip()
+                    if min_alt == "UNKNN":
+                        min_alt = ""
+                    if max_alt == "UNKNN":
+                        max_alt = ""
                     awy_rows.append((
                         area, route_id, seq, fix_id, fix_reg, fix_sec,
                         rtype, min_alt, max_alt, source_id,
@@ -703,6 +829,7 @@ def ingest_cifp_zip(
                         "is_flyover": 1 if (len(wp_desc) >= 2 and wp_desc[1] in ("Y", "B")) else 0,
                         "is_end_of_route": 1 if (len(wp_desc) >= 2 and wp_desc[1] in ("E", "B")) else 0,
                         "fix_role": _parse_fix_role(wp_desc),
+                        "arinc_wp_desc_role": _parse_arinc_wp_desc_role(wp_desc),
                         "path_term": path_term,
                         "turn_dir": turn_dir,
                         "turn_dir_valid": turn_dir_valid,
@@ -842,21 +969,49 @@ def ingest_cifp_zip(
 
     def _resolve_navaid(
         arpt: str, sec2: str, region: str, ident: str
-    ) -> tuple[tuple[float, float] | None, tuple[float, float] | None, str]:
-        """Resolve recommended navaid -> (vor_or_loc_pt, dme_pt_if_present, resolved_sec2)."""
+    ) -> tuple[tuple[float, float] | None, tuple[float, float] | None, str, float | None]:
+        """Resolve recommended navaid -> (vor_or_loc_pt, dme_pt_if_present, resolved_sec2, dme_bias_nm)."""
         if not ident:
-            return None, None, sec2
+            return None, None, sec2, None
         if sec2:
             pt = fix_by_sec.get((sec2, arpt, region, ident)) or fix_by_sec.get((sec2, "", region, ident))
             dme = nav_dme_by_sec.get((sec2, arpt, region, ident)) or nav_dme_by_sec.get((sec2, "", region, ident))
-            return pt, dme, sec2
+            dme_bias = ctx.navaid_dme_bias.get((sec2, region, ident))
+            # OFN-10: Pair DB NDB references to collocated (< 1 NM) D  DME-capable navaids (e.g. PASN SPY NDB/DME)
+            if sec2 == "DB" and pt is not None and dme is None:
+                cands = dme_capable_by_reg_ident.get((region, ident), [])
+                best: tuple[float, float, float, float | None, float | None] | None = None
+                for d_lat, d_lon, d_decl, d_bias, d_cls in cands:
+                    if "D" not in d_cls and "T" not in d_cls and "I" not in d_cls and "N" not in d_cls:
+                        continue
+                    dist_m = geodesic_distance_m(pt[0], pt[1], d_lat, d_lon)
+                    if dist_m < METERS_PER_NM and (best is None or dist_m < best[0]):
+                        best = (dist_m, d_lat, d_lon, d_decl, d_bias)
+                if best is not None:
+                    _, d_lat, d_lon, d_decl, d_bias = best
+                    dme = (d_lat, d_lon)
+                    if d_bias is not None:
+                        dme_bias = d_bias
+                    if d_decl is not None:
+                        ctx.paired_dme_station_decl[("DB", region, ident)] = d_decl
+            return pt, dme, sec2, dme_bias
         # Blank rec_navaid_sec (e.g., FAA CIFP PGSN Q07-Z FA leg referencing Saipan NDB 'SN' 'PG'):
         # Resolve only if unambiguous within (region, ident) across navaid/localizer records!
         cands = nav_by_reg_fallback.get((region, ident), [])
         if len(cands) == 1:
             r_sec, r_pt, r_dme = cands[0]
-            return r_pt, r_dme, r_sec
-        return None, None, sec2
+            return r_pt, r_dme, r_sec, ctx.navaid_dme_bias.get((r_sec, region, ident))
+        return None, None, sec2, None
+
+    # Emit deduplicated NDB rows with explicit nav_scope (OFN-04)
+    for ndb in ndb_physical.values():
+        nav_rows.append((
+            ndb["area"], "NDB", ndb["ident"], ndb["region"],
+            ndb["freq"], ndb["nclass"], ndb["lat"], ndb["lon"], ndb["mag_var"],
+            ndb["name"], source_id,
+            None, None, None, None, None,
+            ndb["nav_scope"],
+        ))
 
     # Group procedure legs by (airport, proc_type, proc_id, route_type, transition_id)
     # and sort by seq_no to compute stateful `is_missed_approach` per ARINC 424-18 §5.17!
@@ -876,10 +1031,10 @@ def ingest_cifp_zip(
             #   col 42 (wp_desc[2]) == 'M' -> First Leg of Missed Approach (this leg IS missed approach)
             #   col 43 (wp_desc[3]) == 'M' -> Missed Approach Point / MAPt (final leg of Final Approach;
             #                                 subsequent legs are missed approach!)
-            if len(wp_desc) >= 3 and wp_desc[2] == "M":
+            if rec["ptype"] == "IAP" and len(wp_desc) >= 3 and wp_desc[2] == "M":
                 in_missed = True
-            is_ma = 1 if in_missed else 0
-            if len(wp_desc) >= 4 and wp_desc[3] == "M":
+            is_ma = 1 if (rec["ptype"] == "IAP" and in_missed) else 0
+            if rec["ptype"] == "IAP" and len(wp_desc) >= 4 and wp_desc[3] == "M":
                 in_missed = True
 
             arpt = rec["arpt"]
@@ -901,7 +1056,9 @@ def ingest_cifp_zip(
             rec_nav = rec["rec_nav"]
             rec_nav_reg = rec["rec_nav_reg"]
             rec_nav_sec = rec["rec_nav_sec"]
-            nav_pt, nav_dme_pt, resolved_nav_sec = _resolve_navaid(arpt, rec_nav_sec, rec_nav_reg, rec_nav)
+            nav_pt, nav_dme_pt, resolved_nav_sec, nav_dme_bias = _resolve_navaid(
+                arpt, rec_nav_sec, rec_nav_reg, rec_nav
+            )
             if rec_nav and nav_pt is None:
                 anomalies.append((
                     "WARNING",
@@ -913,20 +1070,27 @@ def ingest_cifp_zip(
                     None,
                 ))
 
-            ctr_fix = rec["ctr_fix"]
-            ctr_reg = rec["ctr_reg"]
-            ctr_sec = rec["ctr_sec"]
-            ctr_pt = _resolve_point(arpt, ctr_sec, ctr_reg, ctr_fix)
-            if rec["path_term"] == "RF" and ctr_fix and ctr_pt is None:
-                anomalies.append((
-                    "WARNING",
-                    "MISSING_RF_CENTER_FIX",
-                    f"{arpt}:{rec['ptype']}:{rec['pid']}:{rec['trans']}:{rec['seq']}:{ctr_fix}",
-                    source_id,
-                    "",
-                    f"RF leg references unresolved arc center fix {ctr_fix!r} (sec={ctr_sec!r}, reg={ctr_reg!r}).",
-                    None,
-                ))
+            # OFN-22: Separate RF arc center_fix from non-RF MSA center fix (ARINC 424 cols 107-111)
+            raw_ctr_fix = rec["ctr_fix"]
+            raw_ctr_reg = rec["ctr_reg"]
+            raw_ctr_sec = rec["ctr_sec"]
+            if rec["path_term"] == "RF":
+                ctr_fix, ctr_reg, ctr_sec = raw_ctr_fix, raw_ctr_reg, raw_ctr_sec
+                ctr_pt = _resolve_point(arpt, ctr_sec, ctr_reg, ctr_fix)
+                msa_ctr_fix, msa_ctr_reg, msa_ctr_sec = "", "", ""
+                if ctr_fix and ctr_pt is None:
+                    anomalies.append((
+                        "WARNING",
+                        "MISSING_RF_CENTER_FIX",
+                        f"{arpt}:{rec['ptype']}:{rec['pid']}:{rec['trans']}:{rec['seq']}:{ctr_fix}",
+                        source_id,
+                        "",
+                        f"RF leg references unresolved arc center fix {ctr_fix!r} (sec={ctr_sec!r}, reg={ctr_reg!r}).",
+                        None,
+                    ))
+            else:
+                ctr_fix, ctr_reg, ctr_sec, ctr_pt = "", "", "", None
+                msa_ctr_fix, msa_ctr_reg, msa_ctr_sec = raw_ctr_fix, raw_ctr_reg, raw_ctr_sec
 
             lkey = (arpt, rec["ptype"], rec["pid"], rec["rtype"], rec["trans"], rec["seq"])
             los_flags = los_by_leg_key.get(lkey, "")
@@ -957,6 +1121,10 @@ def ingest_cifp_zip(
                 nav_dme_pt[1] if nav_dme_pt else None,
                 rec["route_qual1"], rec["route_qual2"], los_flags,
                 rec["cifp_rec_no"], rec["cifp_cyc_date"],
+                # Schema v2.1 strictly trailing additive fields
+                rec["arinc_wp_desc_role"],
+                msa_ctr_fix, msa_ctr_reg, msa_ctr_sec,
+                nav_dme_bias,
             ))
 
     # Build airspace volume polygons from grouped CIFP UR/UC segments
@@ -995,11 +1163,22 @@ def ingest_cifp_zip(
             d["gpa_deg"], d["tch_ft"], d["crc_hex"], source_id,
         ))
 
+    # Deduplicate cross-area_code airway boundary duplicates deterministically (OFN-22)
+    awy_rows.sort(key=lambda x: (x[1], x[2], x[3], 0 if x[0] == "USA" else 1, x[0]))
+    dedup_awy_rows: list[tuple] = []
+    seen_awy_keys: set[tuple[str, int, str]] = set()
+    for row in awy_rows:
+        akey = (row[1], row[2], row[3])
+        if akey not in seen_awy_keys:
+            seen_awy_keys.add(akey)
+            dedup_awy_rows.append(row)
+    awy_rows = dedup_awy_rows
+
     # Deterministic sorting & bulk inserts
     nav_rows.sort(key=lambda x: (x[1], x[3], x[2], x[6], x[7]))
     loc_rows.sort(key=lambda x: (x[1], x[6], x[3], x[7], x[8]))
+    gbas_rows.sort(key=lambda x: (x[1], x[6], x[3], x[9], x[10]))
     wp_rows.sort(key=lambda x: (x[1], x[2], x[4], x[3], x[6], x[7]))
-    awy_rows.sort(key=lambda x: (x[1], x[2], x[3]))
     proc_rows.sort(key=lambda x: (x[1], x[2], x[3], x[4], x[5], x[6], x[53] or 0))
     fas_rows.sort(key=lambda x: (x[1], x[2], x[3], x[4] or 0))
     asp_rows.sort(key=lambda x: x[0])
@@ -1009,8 +1188,9 @@ def ingest_cifp_zip(
         """INSERT INTO navaids (
             area_code, nav_kind, ident, icao_region, freq_khz_or_10khz,
             nav_class, lat_deg, lon_deg, mag_var_deg, name, source_id,
-            dme_lat_deg, dme_lon_deg, dme_elev_ft, station_decl_deg, dme_bias_nm
-        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            dme_lat_deg, dme_lon_deg, dme_elev_ft, station_decl_deg, dme_bias_nm,
+            nav_scope
+        ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
         nav_rows,
     )
     if loc_rows:
@@ -1022,6 +1202,16 @@ def ingest_cifp_zip(
                 station_decl_deg, gs_elev_ft, tch_ft, source_id
             ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
             loc_rows,
+        )
+    if gbas_rows:
+        conn.executemany(
+            """INSERT INTO gbas_paths (
+                area_code, airport_id, icao_region, gls_ref_path_ident, category,
+                gls_channel, runway_id, approach_bearing_deg, approach_bearing_is_true,
+                station_lat_deg, station_lon_deg, station_ident, glidepath_angle_deg,
+                mag_var_deg, station_elev_ft, service_volume_radius_nm, source_id
+            ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)""",
+            gbas_rows,
         )
     conn.executemany(
         """INSERT INTO waypoints (
@@ -1056,11 +1246,14 @@ def ingest_cifp_zip(
             rec_navaid_lat_deg, rec_navaid_lon_deg,
             rec_navaid_dme_lat_deg, rec_navaid_dme_lon_deg,
             route_qual1, route_qual2, los_flags,
-            cifp_record_no, cifp_cycle_date
+            cifp_record_no, cifp_cycle_date,
+            arinc_wp_desc_role, msa_center_fix, msa_center_fix_region,
+            msa_center_fix_sec, rec_navaid_dme_bias_nm
         ) VALUES (
             ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
             ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
-            ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?
+            ?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,
+            ?,?,?,?,?
         )""",
         proc_rows,
     )
@@ -1094,6 +1287,7 @@ def ingest_cifp_zip(
         {
             "navaids": len(nav_rows),
             "localizers": len(loc_rows),
+            "gbas_paths": len(gbas_rows),
             "waypoints": len(wp_rows),
             "airways": len(awy_rows),
             "procedure_legs": len(proc_rows),

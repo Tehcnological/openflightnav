@@ -139,7 +139,10 @@ def test_all_23_arinc_path_terminators_coverage_and_semantics() -> None:
         _mk_leg(5, 50, "DF", fix_ident="STRT", fix_lat_deg=p_start[0], fix_lon_deg=p_start[1]),
     ]
     res1 = solve_transition_legs(chain1, airac_cycle="2613")
-    assert [r.geom_status for r in res1] == [GeometryStatus.RESOLVED] * 5
+    assert [r.geom_status for r in res1[:4]] == [GeometryStatus.RESOLVED] * 4
+    # OFN-08: Large-turn DF (>45 deg from FC 90 deg back NW to STRT) is CONDITIONAL (no fabricated geometry)
+    assert res1[4].geom_status == GeometryStatus.CONDITIONAL
+    assert res1[4].geometry_geojson is None
     # Verify exact RF constant radius & sweep (90 deg CW) and transition continuity (< 0.01 m)
     rf = res1[1]
     assert rf.arc_radius_m is not None and abs(rf.arc_radius_m - 5.0 * METERS_PER_NM) < 0.01
@@ -238,9 +241,10 @@ def test_all_23_arinc_path_terminators_coverage_and_semantics() -> None:
     vi_res = res4[7]
     assert vi_res.geometry_geojson is None
     assert vi_res.parameters["zero_wind_reference_point"]["is_zero_wind_reference_only"] is True
-    # Verify CF after VI resolved via PUBLISHED_ROUTE_DIST_BACKPROJECTION (independent of wind-dependent VI)
-    assert res4[8].geom_status == GeometryStatus.RESOLVED
+    # Verify CF after VI resolves as RESOLVED_NOMINAL via PUBLISHED_ROUTE_DIST_BACKPROJECTION (OFN-05)
+    assert res4[8].geom_status == GeometryStatus.RESOLVED_NOMINAL
     assert res4[8].parameters["start_source"] == "PUBLISHED_ROUTE_DIST_BACKPROJECTION"
+    assert res4[8].assumptions["predecessor_is_conditional"] is True
 
 
 def test_antimeridian_and_high_latitude_procedure_geometry() -> None:

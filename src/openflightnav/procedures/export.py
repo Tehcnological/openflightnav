@@ -12,7 +12,7 @@ from openflightnav.procedures.visualizer import (
     DisplayProfile,
     approximate_conditional_leg_display,
 )
-from openflightnav.types import GeometryStatus, ProcedureLeg, ProcedureLegGeometry
+from openflightnav.types import GeometryStatus, MagVarSource, ProcedureLeg, ProcedureLegGeometry
 
 
 def _attach_z_to_geojson(geom: dict[str, Any], alt_m: float) -> dict[str, Any]:
@@ -60,11 +60,20 @@ def export_procedure_geojson(
     leg_by_id: dict[int, ProcedureLeg] = {lg.id: lg for lg in legs}
     geoms = db.get_procedure_geometries(airport_id, proc_type=proc_type, proc_id=proc_id)
 
+    apt = db.get_airport(airport_id)
+    airport_mag_var_deg: float | None = apt.mag_var_deg if apt is not None else None
+    if airport_mag_var_deg is None:
+        for g in geoms:
+            if g.mag_var_source == MagVarSource.CIFP_AIRPORT_MAGVAR and g.mag_var_used_deg is not None:
+                airport_mag_var_deg = g.mag_var_used_deg
+                break
+
     features: list[dict[str, Any]] = []
     for g in geoms:
         leg = leg_by_id.get(g.leg_id)
         params = json.loads(g.parameters_json) if g.parameters_json else {}
         assump = json.loads(g.assumptions_json) if g.assumptions_json else {}
+        arinc_role = g.arinc_wp_desc_role or (leg.arinc_wp_desc_role if leg else "")
         base_props: dict[str, Any] = {
             "leg_uid": g.leg_uid,
             "airport_id": g.airport_id,
@@ -76,6 +85,7 @@ def export_procedure_geojson(
             "path_term": g.path_term,
             "fix_ident": leg.fix_ident if leg else params.get("fix_ident", ""),
             "fix_role": g.fix_role,
+            "arinc_wp_desc_role": arinc_role,
             "is_missed_approach": g.is_missed_approach,
             "is_flyover": g.is_flyover,
             "geom_status": g.geom_status.value,
@@ -96,17 +106,25 @@ def export_procedure_geojson(
             "source_id": g.source_id,
             "parameters": params,
             "assumptions": assump,
+            "approximation_assumptions": None,
         }
 
         if g.geom_status in (GeometryStatus.RESOLVED, GeometryStatus.RESOLVED_NOMINAL) and g.geometry_geojson:
             geom_obj = json.loads(g.geometry_geojson)
             if include_3d_z and leg and leg.alt1_ft is not None:
                 geom_obj = _attach_z_to_geojson(geom_obj, leg.alt1_ft * METERS_PER_FT)
+            is_nominal = g.geom_status == GeometryStatus.RESOLVED_NOMINAL
             features.append({
                 "type": "Feature",
                 "id": g.leg_uid,
                 "geometry": geom_obj,
-                "properties": {**base_props, "layer": "procedure_leg", "is_approximation": False},
+                "properties": {
+                    **base_props,
+                    "layer": "procedure_leg",
+                    "is_approximation": False,
+                    "is_nominal": is_nominal,
+                    "nominal_assumptions": assump if is_nominal else None,
+                },
             })
         else:
             if include_conditional_metadata:
@@ -146,11 +164,13 @@ def export_procedure_geojson(
         "type": "FeatureCollection",
         "metadata": {
             "contract": "openflightnav.procedure_geometry.v2",
+            "contract_minor": 1,
             "schema_version": db.schema_version,
             "airac_cycle": db.airac_cycle,
             "effective_start_utc": db.effective_start_utc,
             "effective_end_utc": db.effective_end_utc,
             "airport_id": airport_id.strip().upper(),
+            "airport_mag_var_deg": airport_mag_var_deg,
             "include_display_approximations": include_display_approximations,
             "disclaimer": (
                 "OpenFlightNav processes publicly available FAA aeronautical data. "

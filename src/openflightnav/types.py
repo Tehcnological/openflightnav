@@ -229,6 +229,7 @@ class Navaid:
     dme_elev_ft: float | None = None
     station_decl_deg: float | None = None
     dme_bias_nm: float | None = None
+    nav_scope: str = ""
 
 
 @dataclass(frozen=True)
@@ -254,6 +255,30 @@ class Localizer:
     station_decl_deg: float | None
     gs_elev_ft: float | None
     tch_ft: float | None
+    source_id: str
+
+
+@dataclass(frozen=True)
+class GbasPath:
+    """Published FAA CIFP GBAS / GLS (`PT`) reference path record (Schema v2.1)."""
+
+    id: int
+    area_code: str
+    airport_id: str
+    icao_region: str
+    gls_ref_path_ident: str
+    category: str
+    gls_channel: int | None
+    runway_id: str
+    approach_bearing_deg: float | None
+    approach_bearing_is_true: bool
+    station_lat_deg: float
+    station_lon_deg: float
+    station_ident: str
+    glidepath_angle_deg: float | None
+    mag_var_deg: float | None
+    station_elev_ft: float | None
+    service_volume_radius_nm: int | None
     source_id: str
 
 
@@ -358,6 +383,12 @@ class ProcedureLeg:
     los_flags: str = ""
     cifp_record_no: int | None = None
     cifp_cycle_date: str = ""
+    # Schema v2.1 strictly trailing additive fields
+    arinc_wp_desc_role: str = ""
+    msa_center_fix: str = ""
+    msa_center_fix_region: str = ""
+    msa_center_fix_sec: str = ""
+    rec_navaid_dme_bias_nm: float | None = None
 
 
 @dataclass(frozen=True)
@@ -407,6 +438,7 @@ class ProcedureLegGeometry:
     parameters_json: str
     assumptions_json: str
     source_id: str
+    arinc_wp_desc_role: str = ""
 
 
 @dataclass(frozen=True)

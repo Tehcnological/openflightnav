@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import json
 import sqlite3
 from dataclasses import dataclass, field
 from pathlib import Path
 
+from openflightnav.geo import geojson_bbox
 from openflightnav.magnetic import IGRFModel
 from openflightnav.schema import SUPPORTED_SCHEMA_MAJORS, parse_schema_version
 from openflightnav.types import GeometryStatus
@@ -41,7 +43,11 @@ REQUIRED_TABLES_V2 = REQUIRED_TABLES_V1 | {
     "rtree_procedure_geoms",
 }
 
-REQUIRED_TABLES = REQUIRED_TABLES_V2
+REQUIRED_TABLES_V2_1 = REQUIRED_TABLES_V2 | {
+    "gbas_paths",
+}
+
+REQUIRED_TABLES = REQUIRED_TABLES_V2_1
 
 _VALID_GEOM_STATUSES = {s.value for s in GeometryStatus}
 _NON_FINITE_STATUSES = (
@@ -109,9 +115,11 @@ def validate_database(db_path: str | Path) -> ValidationResult:
 
     ver_str = meta.get("schema_version", "")
     schema_major = 0
+    schema_minor = 0
     try:
         parsed_ver = parse_schema_version(ver_str)
         schema_major = parsed_ver[0]
+        schema_minor = parsed_ver[1]
         check(
             schema_major in SUPPORTED_SCHEMA_MAJORS,
             f"Unsupported schema_version: {ver_str!r} (supported majors: {SUPPORTED_SCHEMA_MAJORS})",
@@ -121,14 +129,19 @@ def validate_database(db_path: str | Path) -> ValidationResult:
 
     if schema_major == 1:
         warnings.append(
-            "Database uses legacy Schema v1 (1.0.0); upgrade to Schema v2 (2.0.0) for "
+            "Database uses legacy Schema v1 (1.0.0); upgrade to Schema v2.1 (2.1.0) for "
             "corrected is_missed_approach classification and reconstructed procedure geometries."
         )
 
     # 3. Required tables & R-Trees present for negotiated schema version
-    req_tables = REQUIRED_TABLES_V2 if schema_major >= 2 else REQUIRED_TABLES_V1
+    if schema_major >= 2 and schema_minor >= 1:
+        req_tables = REQUIRED_TABLES_V2_1
+    elif schema_major >= 2:
+        req_tables = REQUIRED_TABLES_V2
+    else:
+        req_tables = REQUIRED_TABLES_V1
     missing = sorted(req_tables - tables)
-    check(not missing, f"Missing required tables for schema v{schema_major}: {missing}")
+    check(not missing, f"Missing required tables for schema v{schema_major}.{schema_minor}: {missing}")
 
     check(bool(meta.get("airac_cycle")), "Missing build_metadata.airac_cycle")
     check(
@@ -157,6 +170,8 @@ def validate_database(db_path: str | Path) -> ValidationResult:
     ]
     if schema_major >= 2:
         spatial_checks.append(("localizers", "loc_lat_deg", "loc_lon_deg"))
+        if "gbas_paths" in tables:
+            spatial_checks.append(("gbas_paths", "station_lat_deg", "station_lon_deg"))
     for tbl, lat_col, lon_col in spatial_checks:
         cnt = conn.execute(f"SELECT COUNT(*) FROM {tbl}").fetchone()[0]
         summary[tbl] = cnt
@@ -165,26 +180,56 @@ def validate_database(db_path: str | Path) -> ValidationResult:
         ).fetchone()[0]
         check(bad == 0, f"{tbl} has {bad} out-of-range WGS84 coordinates")
 
-    # 6. R-Tree row-count parity
+    # 6. R-Tree row-count AND value parity (OFN-22)
     rtree_checks = [
-        ("airports", "rtree_airports", "1=1"),
-        ("runway_ends", "rtree_runway_ends", "thr_lat_deg IS NOT NULL AND thr_lon_deg IS NOT NULL"),
-        ("navaids", "rtree_navaids", "1=1"),
-        ("waypoints", "rtree_waypoints", "1=1"),
-        ("airspace_volumes", "rtree_airspace", "1=1"),
-        ("obstacles", "rtree_obstacles", "1=1"),
+        ("airports", "rtree_airports", "1=1", "lat_deg", "lat_deg", "lon_deg", "lon_deg"),
+        (
+            "runway_ends", "rtree_runway_ends",
+            "thr_lat_deg IS NOT NULL AND thr_lon_deg IS NOT NULL",
+            "thr_lat_deg", "thr_lat_deg", "thr_lon_deg", "thr_lon_deg",
+        ),
+        ("navaids", "rtree_navaids", "1=1", "lat_deg", "lat_deg", "lon_deg", "lon_deg"),
+        ("waypoints", "rtree_waypoints", "1=1", "lat_deg", "lat_deg", "lon_deg", "lon_deg"),
+        ("airspace_volumes", "rtree_airspace", "1=1", "min_lat", "max_lat", "min_lon", "max_lon"),
+        ("obstacles", "rtree_obstacles", "1=1", "lat_deg", "lat_deg", "lon_deg", "lon_deg"),
     ]
     if schema_major >= 2:
         rtree_checks.append((
             "procedure_leg_geometries",
             "rtree_procedure_geoms",
             "min_lat IS NOT NULL AND max_lat IS NOT NULL AND min_lon IS NOT NULL AND max_lon IS NOT NULL",
+            "min_lat", "max_lat", "min_lon", "max_lon",
         ))
-    for tbl, rtree, cond in rtree_checks:
+    for tbl, rtree, cond, c_min_la, c_max_la, c_min_lo, c_max_lo in rtree_checks:
         c_tbl = conn.execute(f"SELECT COUNT(*) FROM {tbl} WHERE {cond}").fetchone()[0]
         c_rt = conn.execute(f"SELECT COUNT(*) FROM {rtree}").fetchone()[0]
         summary[rtree] = c_rt
         check(c_tbl == c_rt, f"R-Tree parity mismatch: {tbl} ({c_tbl}) != {rtree} ({c_rt})")
+        val_mismatch = conn.execute(
+            f"""SELECT COUNT(*) FROM {tbl} t
+                JOIN {rtree} r ON t.id = r.id
+                WHERE ABS(r.min_lat - t.{c_min_la}) > 1e-4
+                   OR ABS(r.max_lat - t.{c_max_la}) > 1e-4
+                   OR ABS(r.min_lon - t.{c_min_lo}) > 1e-4
+                   OR ABS(r.max_lon - t.{c_max_lo}) > 1e-4"""
+        ).fetchone()[0]
+        check(val_mismatch == 0, f"R-Tree value parity mismatch on {rtree}: {val_mismatch} rows differ > 1e-4 deg")
+
+    # 6b. Airspace stored bbox vs GeoJSON parity check (OFN-22)
+    asp_bbox_bad = 0
+    for min_la, max_la, min_lo, max_lo, gj_str in conn.execute(
+        "SELECT min_lat, max_lat, min_lon, max_lon, polygon_geojson FROM airspace_volumes"
+    ):
+        bbox = geojson_bbox(json.loads(gj_str))
+        if (
+            bbox is None
+            or abs(bbox[0] - min_la) > 1e-4
+            or abs(bbox[1] - max_la) > 1e-4
+            or abs(bbox[2] - min_lo) > 1e-4
+            or abs(bbox[3] - max_lo) > 1e-4
+        ):
+            asp_bbox_bad += 1
+    check(asp_bbox_bad == 0, f"airspace_volumes has {asp_bbox_bad} GeoJSON-vs-bbox mismatches")
 
     # 7. Schema v2 procedure geometry epistemic & coordinate invariants
     if schema_major >= 2:
@@ -225,13 +270,36 @@ def validate_database(db_path: str | Path) -> ValidationResult:
             f"{missing_resolved} RESOLVED/RESOLVED_NOMINAL legs are missing geometry_geojson",
         )
 
-        # Bounding box sanity on procedure_leg_geometries
+        # Bounding box sanity & GeoJSON-vs-bbox parity on procedure_leg_geometries (OFN-22)
         bad_bbox = conn.execute(
             "SELECT COUNT(*) FROM procedure_leg_geometries "
             "WHERE (min_lat IS NOT NULL AND (min_lat < -90 OR max_lat > 90 OR min_lat > max_lat)) "
             "   OR (min_lon IS NOT NULL AND (min_lon < -180 OR max_lon > 180 OR min_lon > max_lon))"
         ).fetchone()[0]
         check(bad_bbox == 0, f"procedure_leg_geometries has {bad_bbox} invalid bounding boxes")
+
+        geom_bbox_bad = 0
+        for min_la, max_la, min_lo, max_lo, gj_str in conn.execute(
+            "SELECT min_lat, max_lat, min_lon, max_lon, geometry_geojson "
+            "FROM procedure_leg_geometries WHERE geometry_geojson IS NOT NULL"
+        ):
+            bbox = geojson_bbox(json.loads(gj_str))
+            if (
+                bbox is None
+                or min_la is None
+                or max_la is None
+                or min_lo is None
+                or max_lo is None
+                or abs(bbox[0] - min_la) > 1e-4
+                or abs(bbox[1] - max_la) > 1e-4
+                or abs(bbox[2] - min_lo) > 1e-4
+                or abs(bbox[3] - max_lo) > 1e-4
+            ):
+                geom_bbox_bad += 1
+        check(
+            geom_bbox_bad == 0,
+            f"procedure_leg_geometries has {geom_bbox_bad} GeoJSON-vs-bbox mismatches",
+        )
 
     # 8. Runway chirality valid (+1 or -1)
     bad_ch = conn.execute(

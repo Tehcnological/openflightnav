@@ -157,8 +157,8 @@ def _mk_cond_geom(path_term: str, params: dict[str, Any], true_course_deg: float
 
 
 def test_wave1_version_and_schema_preserved() -> None:
-    assert openflightnav.__version__ == "0.2.2"
-    assert SCHEMA_VERSION == "2.0.0"
+    assert openflightnav.__version__ == "0.3.0"
+    assert SCHEMA_VERSION == "2.1.0"
 
 
 # ---------------------------------------------------------------------------

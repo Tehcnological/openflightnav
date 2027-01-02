@@ -138,7 +138,7 @@ def test_real_faa_v2_nationwide_validation_and_non_fabrication() -> None:
         res = validate_database(db_path)
         assert res.passed is True, f"AIRAC {cycle} v2 validation errors: {res.errors}"
         with NavDatabase(db_path) as db:
-            assert db.schema_version == "2.0.0"
+            assert db.schema_version in ("2.0.0", "2.1.0")
             assert db.schema_major == 2
             assert db.has_localizers is True
             assert db.has_procedure_geometries is True

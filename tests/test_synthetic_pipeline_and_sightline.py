@@ -25,11 +25,11 @@ def _build_synthetic_faa_archives(base_dir: Path) -> dict[str, Path]:
     with zipfile.ZipFile(nasr_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "APT_BASE.csv",
-            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
+            "EFF_DATE,SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
             "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,"
             "MAG_HEMIS,TPA,TWR_TYPE_CODE,CTAF_FREQ,UNICOM_FREQ,FSS_NAME,CHART_NAME,FUEL_TYPES,"
             "BCN_LENS_COLOR,ARPT_STATUS\n"
-            "00816.,A,DVT,KDVT,PHOENIX DEER VALLEY,PHOENIX,AZ,US,PU,PU,33.6883056,-112.0825556,"
+            "2026/01/22,00816.,A,DVT,KDVT,PHOENIX DEER VALLEY,PHOENIX,AZ,US,PU,PU,33.6883056,-112.0825556,"
             "1478,10,E,1000,ATCT,118.4,122.95,PRESCOTT,PHOENIX,100LL,CG,O\n",
         )
         zf.writestr(
@@ -106,11 +106,17 @@ def _build_synthetic_faa_archives(base_dir: Path) -> dict[str, Path]:
     iap_line[82:83] = list("+")
     iap_line[84:89] = list("03500")
 
+    hdr01 = "HDR01FAACIFP18         P0132       2601"
+    hdr02 = "HDR0222-JAN-2026 19-FEB-2026"
     cifp_zip = base_dir / "cifp_2601.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "FAACIFP18",
-            pad132("".join(nav_line)) + pad132("".join(wp_line)) + pad132("".join(iap_line)),
+            pad132(hdr01)
+            + pad132(hdr02)
+            + pad132("".join(nav_line))
+            + pad132("".join(wp_line))
+            + pad132("".join(iap_line)),
         )
 
     # Minimal ADDS Boundary JSON (KDVT Class D polygon)
@@ -152,6 +158,7 @@ def _build_synthetic_faa_archives(base_dir: Path) -> dict[str, Path]:
 
     # Minimal DOF.DAT
     dof_line = (
+        "  CURRENCY DATE: 01/22/2026\n"
         "04-000001 O US AZ PHOENIX          33 41 18.00N 112 04 50.00W "
         "TOWER              1 00250 01728 R 1 1 M 2024AWP00001OE\n"
     )

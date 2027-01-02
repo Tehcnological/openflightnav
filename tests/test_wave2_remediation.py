@@ -57,6 +57,11 @@ from openflightnav.geo import METERS_PER_NM, geodesic_direct, geodesic_distance_
 from openflightnav.procedures.magvar import resolve_course_true
 from openflightnav.procedures.solvers import _build_racetrack_wgs84, solve_transition_legs
 
+_CIFP_HDR_2613 = [
+    "HDR01FAACIFP18         P0132       2613",
+    "HDR0224-DEC-2026 21-JAN-2027",
+]
+
 
 def _pad132(s: str) -> str:
     return (s + " " * 132)[:132] + "\n"
@@ -161,7 +166,7 @@ def test_ofn04_ndb_deduplication_and_nav_scope(tmp_path: Path) -> None:
     ]
     cifp_zip = tmp_path / "cifp_ofn04.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
 
     db_path = tmp_path / "ofn04.sqlite"
     rep = compile_airac("2613", db_path, cifp_zip=cifp_zip)
@@ -249,7 +254,7 @@ def test_ofn06_cross_transition_ci_and_pi_lookahead(tmp_path: Path) -> None:
     ]
     cifp_zip = tmp_path / "cifp_ofn06.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
 
     db_path = tmp_path / "ofn06.sqlite"
     compile_airac("2613", db_path, cifp_zip=cifp_zip)
@@ -452,7 +457,7 @@ def test_ofn10_ndb_dme_pairing_and_post_vd_split_af(tmp_path: Path) -> None:
     ]
     cifp_zip = tmp_path / "cifp_ofn10.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
     db_path = tmp_path / "ofn10.sqlite"
     compile_airac("2613", db_path, cifp_zip=cifp_zip)
 
@@ -609,7 +614,7 @@ def test_ofn19_pt_gbas_gls_parser_and_ofn15_ofn22_downstream03(tmp_path: Path) -
     ]
     cifp_zip = tmp_path / "cifp_ofn19.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
 
     db_path = tmp_path / "ofn19.sqlite"
     rep = compile_airac("2613", db_path, cifp_zip=cifp_zip)
@@ -707,7 +712,7 @@ def test_ofn22_validation_catches_rtree_and_geojson_bbox_corruption(tmp_path: Pa
     ]
     cifp_zip = tmp_path / "cifp_val.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in cifp_lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *cifp_lines)))
     db_path = tmp_path / "val_clean.sqlite"
     compile_airac("2613", db_path, cifp_zip=cifp_zip)
     assert validate_database(db_path).passed is True
@@ -770,7 +775,7 @@ def test_adv01_bent_faf_pi_prefers_inbound_cf_to_fix(tmp_path: Path) -> None:
     ]
     cifp_zip = tmp_path / "cifp_adv01.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
 
     db_path = tmp_path / "adv01.sqlite"
     compile_airac("2613", db_path, cifp_zip=cifp_zip)
@@ -840,7 +845,7 @@ def test_adv02_standalone_build_reconstructs_paired_dme_decl(tmp_path: Path) -> 
     ]
     cifp_zip = tmp_path / "cifp_adv02.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in (*_CIFP_HDR_2613, *lines)))
     db_path = tmp_path / "adv02.sqlite"
     compile_airac("2613", db_path, cifp_zip=cifp_zip)
 

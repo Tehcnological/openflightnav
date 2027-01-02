@@ -288,6 +288,8 @@ def test_end_to_end_pipeline_visualizer_separation_and_exports(tmp_path: Path) -
         return (s + " " * 132)[:132] + "\n"
 
     cifp_lines = [
+        "HDR01FAACIFP18         P0132       2613",
+        "HDR0224-DEC-2026 21-JAN-2027",
         "SUSAP KPHXK2A        0     025NSN33260340W112004170E010001135         1800018000P    MNAR    PHOENIX SKY HARBOR INTL       000012601",
         "SUSAP KPHXK2GRW08    0114890780 N33262709W112013666         +0309301113089855150IISYQ1                                     889101612",
         "SUSAP KPHXK2IISYQ1   011130RW08 N33262712W1115900100780N33262100W1120105000400 03000450300E01005501120                     889112601",

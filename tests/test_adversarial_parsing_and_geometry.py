@@ -217,8 +217,10 @@ def test_cifp_non_ascii_bytes_must_not_shift_fixed_width_columns(tmp_path: Path)
     wp[41:51] = b"W112100000"
 
     cifp_zip = tmp_path / "non_ascii_cifp.zip"
+    hdr01 = _pad132("HDR01FAACIFP18         P0132       2613").encode("ascii")
+    hdr02 = _pad132("HDR0224-DEC-2026 21-JAN-2027").encode("ascii")
     with zipfile.ZipFile(cifp_zip, "w") as zf:
-        zf.writestr("FAACIFP18", bytes(wp) + b"\n")
+        zf.writestr("FAACIFP18", hdr01 + hdr02 + bytes(wp) + b"\n")
 
     out_db = tmp_path / "non_ascii.sqlite"
     compile_airac("2613", out_db, cifp_zip=cifp_zip)
@@ -260,7 +262,7 @@ def test_cifp_adversarial_records_truncated_overlong_nul_seq_mapt_cont_heliport(
         zf.writestr("FAACIFP18", b"\n".join(lines) + b"\n")
 
     out_db = tmp_path / "adv_cifp.sqlite"
-    compile_airac("2613", out_db, cifp_zip=cifp_zip)
+    compile_airac("2613", out_db, cifp_zip=cifp_zip, require_effective_date=False)
     assert validate_database(out_db).passed is True
 
     with NavDatabase(out_db) as db:
@@ -308,7 +310,7 @@ def test_cifp_seeded_random_mutation_fuzzing(tmp_path: Path) -> None:
         zf.writestr("FAACIFP18", b"".join(mutated))
 
     out_db = tmp_path / "fuzz_cifp.sqlite"
-    compile_airac("2613", out_db, cifp_zip=cifp_zip)
+    compile_airac("2613", out_db, cifp_zip=cifp_zip, require_effective_date=False)
     val = validate_database(out_db)
     assert val.passed is True, f"Fuzzed CIFP produced invalid DB: {val.errors}"
 
@@ -359,14 +361,16 @@ def test_airspace_ring_handles_empty_segment_list() -> None:
 
 
 def test_malformed_shapefile_and_dbf_bytes_basic(tmp_path: Path) -> None:
-    """Verify malformed Shapefile/DBF basic cases fail safely."""
+    """Verify malformed Shapefile/DBF basic cases fail closed (AVN-08)."""
     assert _rings_to_geojson([]) == {"type": "Polygon", "coordinates": []}
-    with pytest.raises((struct.error, ValueError, IndexError)):
+    with pytest.raises(ValueError):
         _read_dbf_records(b"\x03\x00")
-    assert _iter_shp_polygons(b"\x00" * 50) == []
+    with pytest.raises(ValueError):
+        _iter_shp_polygons(b"\x00" * 50)
     hdr = b"\x00" * 100
     bad_rec = struct.pack(">II", 1, 500) + b"\x00" * 10
-    assert _iter_shp_polygons(hdr + bad_rec) == []
+    with pytest.raises(ValueError):
+        _iter_shp_polygons(hdr + bad_rec)
 
     bad_shp_zip = tmp_path / "empty_shp.zip"
     with zipfile.ZipFile(bad_shp_zip, "w") as zf:
@@ -378,11 +382,11 @@ def test_malformed_shapefile_and_dbf_bytes_basic(tmp_path: Path) -> None:
 
 
 def test_shp_zero_content_words_record_bounds_check() -> None:
-    """Zero-word SHP record must not read past rec_end with unhandled struct.error."""
+    """Zero-word SHP record must fail closed with ValueError (AVN-08)."""
     hdr = b"\x00" * 100
     zero_rec = struct.pack(">II", 1, 0)
-    res = _iter_shp_polygons(hdr + zero_rec)
-    assert isinstance(res, list)
+    with pytest.raises(ValueError):
+        _iter_shp_polygons(hdr + zero_rec)
 
 
 def test_dof_dms_rejects_invalid_ranges() -> None:
@@ -399,13 +403,13 @@ def test_nasr_rejects_out_of_range_and_nan_coordinates(tmp_path: Path) -> None:
     with zipfile.ZipFile(nasr_zip, "w") as zf:
         zf.writestr(
             "APT_BASE.csv",
-            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
+            "EFF_DATE,SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
             "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,"
             "MAG_HEMIS,TPA,TWR_TYPE_CODE,CTAF_FREQ,UNICOM_FREQ,FSS_NAME,CHART_NAME,FUEL_TYPES,"
             "BCN_LENS_COLOR,ARPT_STATUS\n"
-            "10001.,A,OK1,KOK1,GOOD FIELD,CITY,AZ,US,PU,PU,33.5,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n"
-            "10002.,A,OOB,KOOB,OUT OF BOUNDS,CITY,AZ,US,PU,PU,95.0,-200.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n"
-            "10003.,A,NAN,KNAN,NAN COORD,CITY,AZ,US,PU,PU,nan,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n",
+            "2026/12/24,10001.,A,OK1,KOK1,GOOD FIELD,CITY,AZ,US,PU,PU,33.5,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n"
+            "2026/12/24,10002.,A,OOB,KOOB,OUT OF BOUNDS,CITY,AZ,US,PU,PU,95.0,-200.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n"
+            "2026/12/24,10003.,A,NAN,KNAN,NAN COORD,CITY,AZ,US,PU,PU,nan,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n",
         )
         zf.writestr("APT_RWY.csv", "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,COND,TREATMENT_CODE,RWY_LGT_CODE\n")
         zf.writestr("APT_RWY_END.csv", "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_END_ID,LAT_DECIMAL,LONG_DECIMAL,DISPLACED_THR_LAT_DECIMAL,DISPLACED_THR_LONG_DECIMAL,DISPLACED_THR_LEN,RWY_END_ELEV,TRUE_ALIGNMENT,RIGHT_HAND_TRAFFIC_PAT_FLAG,VISUAL_GLIDE_PATH_ANGLE,ILS_TYPE\n")
@@ -643,11 +647,11 @@ def _build_valid_minimal_db(tmp_path: Path) -> Path:
     with zipfile.ZipFile(nasr_zip, "w") as zf:
         zf.writestr(
             "APT_BASE.csv",
-            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
+            "EFF_DATE,SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
             "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,"
             "MAG_HEMIS,TPA,TWR_TYPE_CODE,CTAF_FREQ,UNICOM_FREQ,FSS_NAME,CHART_NAME,FUEL_TYPES,"
             "BCN_LENS_COLOR,ARPT_STATUS\n"
-            "00001.,A,TST,KTST,TEST,CITY,AZ,US,PU,PU,33.5,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n",
+            "2026/12/24,00001.,A,TST,KTST,TEST,CITY,AZ,US,PU,PU,33.5,-112.0,1000,10,E,1000,NON-ATCT,,,,,,,O\n",
         )
         zf.writestr("APT_RWY.csv", "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_LEN,RWY_WIDTH,SURFACE_TYPE_CODE,COND,TREATMENT_CODE,RWY_LGT_CODE\n00001.,A,TST,09/27,5000,75,ASPH,GOOD,NONE,MIRL\n")
         zf.writestr("APT_RWY_END.csv", "SITE_NO,SITE_TYPE_CODE,ARPT_ID,RWY_ID,RWY_END_ID,LAT_DECIMAL,LONG_DECIMAL,DISPLACED_THR_LAT_DECIMAL,DISPLACED_THR_LONG_DECIMAL,DISPLACED_THR_LEN,RWY_END_ELEV,TRUE_ALIGNMENT,RIGHT_HAND_TRAFFIC_PAT_FLAG,VISUAL_GLIDE_PATH_ANGLE,ILS_TYPE\n00001.,A,TST,09/27,09,33.5,-112.01,,,0,1000,90.0,N,3.0,\n")
@@ -655,7 +659,9 @@ def _build_valid_minimal_db(tmp_path: Path) -> Path:
     with zipfile.ZipFile(cifp_zip, "w") as zf:
         zf.writestr(
             "FAACIFP18",
-            _pad132("SUSAP KTSTK2CFIX1  K20    C     N33300000W112000000                       E0100     NAR           FIX1                     000012601")
+            _pad132("HDR01FAACIFP18         P0132       2613")
+            + _pad132("HDR0224-DEC-2026 21-JAN-2027")
+            + _pad132("SUSAP KTSTK2CFIX1  K20    C     N33300000W112000000                       E0100     NAR           FIX1                     000012601")
             + _pad132("SUSAP KTSTK2FR09   R      010FIX1 K2PC0E       IF                                             18000                  0 NS   000022601"),
         )
     out = tmp_path / "valid_base.sqlite"

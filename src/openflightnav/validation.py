@@ -5,8 +5,10 @@ from __future__ import annotations
 import json
 import sqlite3
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 
+from openflightnav.airac import cycle_from_id
 from openflightnav.geo import geojson_bbox
 from openflightnav.magnetic import IGRFModel
 from openflightnav.schema import SUPPORTED_SCHEMA_MAJORS, parse_schema_version
@@ -143,7 +145,47 @@ def validate_database(db_path: str | Path) -> ValidationResult:
     missing = sorted(req_tables - tables)
     check(not missing, f"Missing required tables for schema v{schema_major}.{schema_minor}: {missing}")
 
-    check(bool(meta.get("airac_cycle")), "Missing build_metadata.airac_cycle")
+    airac_id = meta.get("airac_cycle", "")
+    check(bool(airac_id), "Missing build_metadata.airac_cycle")
+    expected_cyc = None
+    if airac_id:
+        try:
+            expected_cyc = cycle_from_id(airac_id)
+            eff_start_meta = meta.get("effective_start_utc", "")
+            eff_end_meta = meta.get("effective_end_utc", "")
+            if eff_start_meta:
+                check(
+                    eff_start_meta == expected_cyc.effective_start_utc.isoformat(),
+                    f"build_metadata.effective_start_utc ({eff_start_meta!r}) does not match "
+                    f"AIRAC {expected_cyc.cycle_id} ({expected_cyc.effective_start_utc.isoformat()!r})",
+                )
+            if eff_end_meta:
+                check(
+                    eff_end_meta == expected_cyc.effective_end_utc.isoformat(),
+                    f"build_metadata.effective_end_utc ({eff_end_meta!r}) does not match "
+                    f"AIRAC {expected_cyc.cycle_id} ({expected_cyc.effective_end_utc.isoformat()!r})",
+                )
+        except ValueError as exc:
+            check(False, f"Invalid build_metadata.airac_cycle: {exc}")
+
+    if expected_cyc is not None and "embedded_effective_dates" in meta:
+        try:
+            emb_dates = json.loads(meta["embedded_effective_dates"])
+            check(
+                isinstance(emb_dates, dict),
+                "build_metadata.embedded_effective_dates must be a JSON object",
+            )
+            if isinstance(emb_dates, dict):
+                for ds_key, ds_date in emb_dates.items():
+                    check(
+                        ds_date == expected_cyc.effective_date.isoformat(),
+                        f"build_metadata.embedded_effective_dates[{ds_key!r}] ({ds_date!r}) "
+                        f"does not match AIRAC {expected_cyc.cycle_id} effective date "
+                        f"{expected_cyc.effective_date.isoformat()!r}",
+                    )
+        except Exception as exc:
+            check(False, f"Malformed build_metadata.embedded_effective_dates: {exc}")
+
     check(
         "not FAA-certified" in meta.get("operational_disclaimer", ""),
         "Missing scope/certification notice in build_metadata.operational_disclaimer",
@@ -153,13 +195,59 @@ def validate_database(db_path: str | Path) -> ValidationResult:
         conn.close()
         return ValidationResult(False, passed, failed, errors, warnings, summary)
 
-    # 4. Source provenance non-empty and license-clean
-    prov_rows = conn.execute("SELECT source_id, license_class, sha256 FROM source_provenance").fetchall()
+    # 4. Source provenance non-empty, license-clean, and temporally consistent
+    prov_rows = conn.execute(
+        "SELECT source_id, airac_cycle, effective_start_utc, effective_end_utc, license_class, sha256 "
+        "FROM source_provenance"
+    ).fetchall()
     check(len(prov_rows) >= 1, "source_provenance table is empty")
-    for sid, lic, sha in prov_rows:
+    dof_meta_date = meta.get("dof_currency_date")
+    for sid, prov_cyc, prov_start, prov_end, lic, sha in prov_rows:
         check(bool(sha), f"Missing SHA-256 on provenance source {sid}")
         if lic in ("SHARE_ALIKE_ODBL", "NON_COMMERCIAL_RESTRICTED"):
             warnings.append(f"Non-public-domain optional source present: {sid} ({lic})")
+        if expected_cyc is not None and sid.startswith(
+            ("FAA_NASR_", "FAA_CIFP_", "FAA_ADDS_BOUNDARY_")
+        ):
+            check(
+                prov_cyc == expected_cyc.cycle_id,
+                f"source_provenance {sid} airac_cycle {prov_cyc!r} != {expected_cyc.cycle_id!r}",
+            )
+            check(
+                prov_start == expected_cyc.effective_start_utc.isoformat(),
+                f"source_provenance {sid} effective_start_utc {prov_start!r} != "
+                f"{expected_cyc.effective_start_utc.isoformat()!r}",
+            )
+            check(
+                prov_end == expected_cyc.effective_end_utc.isoformat(),
+                f"source_provenance {sid} effective_end_utc {prov_end!r} != "
+                f"{expected_cyc.effective_end_utc.isoformat()!r}",
+            )
+        if sid.startswith("FAA_DOF_"):
+            if dof_meta_date is not None:
+                if dof_meta_date == "UNKNOWN":
+                    warnings.append(f"DOF source {sid} compiled without embedded CURRENCY DATE.")
+                else:
+                    try:
+                        parsed_dof = date.fromisoformat(dof_meta_date)
+                    except ValueError:
+                        check(False, f"Invalid build_metadata.dof_currency_date: {dof_meta_date!r}")
+                        parsed_dof = None
+                    if parsed_dof is not None:
+                        check(
+                            prov_start.startswith(parsed_dof.isoformat()),
+                            f"DOF provenance {sid} effective_start_utc ({prov_start!r}) "
+                            f"does not match build_metadata.dof_currency_date ({dof_meta_date!r})",
+                        )
+                        check(
+                            prov_end == "ROLLING_DAILY",
+                            f"DOF provenance {sid} effective_end_utc ({prov_end!r}) must be "
+                            f"'ROLLING_DAILY' rather than a 28-day AIRAC expiration",
+                        )
+            else:
+                warnings.append(
+                    f"Legacy DOF provenance {sid} lacks build_metadata.dof_currency_date tracking."
+                )
 
     # 5. Coordinate bounds across all spatial tables
     spatial_checks = [

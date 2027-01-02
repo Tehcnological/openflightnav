@@ -295,8 +295,10 @@ def test_ofn09_cifp_non_ascii_records_anomaly_and_preserves_columns(tmp_path: Pa
     wp[32:41] = b"N33410000"
     wp[41:51] = b"W112100000"
     cifp_zip = tmp_path / "ofn09.zip"
+    hdr01 = (b"HDR01FAACIFP18         P0132       2613" + b" " * 132)[:132] + b"\n"
+    hdr02 = (b"HDR0224-DEC-2026 21-JAN-2027" + b" " * 132)[:132] + b"\n"
     with zipfile.ZipFile(cifp_zip, "w") as zf:
-        zf.writestr("FAACIFP18", bytes(wp) + b"\n")
+        zf.writestr("FAACIFP18", hdr01 + hdr02 + bytes(wp) + b"\n")
 
     out_db = tmp_path / "ofn09.sqlite"
     compile_airac("2613", out_db, cifp_zip=cifp_zip)

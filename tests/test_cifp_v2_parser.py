@@ -105,6 +105,9 @@ def test_departure_end_is_the_pavement_end() -> None:
 def test_cifp_missed_approach_split_dme_localizer_pn_and_missing_fix(tmp_path: Path) -> None:
     """Verify every WP3 CIFP parser correction end-to-end on spec-accurate ARINC 424-18 lines."""
     lines = [
+        # 0. ARINC 424-18 cycle header records (AIRAC 2613 = 2026-12-24)
+        "HDR01FAACIFP18         P0132       2613",
+        "HDR0224-DEC-2026 21-JAN-2027",
         # 1. Split VOR/DME (D ): AKN with distinct VOR and DME coords + E016.0 station decl
         "SCAND        AKN   PA011280VTHW N58432897W156450845    N58432726W156450854E0160000952     NARKING SALMON                   002432512",
         # 2. Enroute NDB (DB): SN in PG (for blank rec_nav_sec test like PGSN Q07-Z)

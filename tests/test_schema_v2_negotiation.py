@@ -24,11 +24,11 @@ def _make_tiny_archives(base_dir: Path) -> dict[str, Path]:
     with zipfile.ZipFile(nasr_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "APT_BASE.csv",
-            "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
+            "EFF_DATE,SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
             "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,"
             "MAG_HEMIS,TPA,TWR_TYPE_CODE,CTAF_FREQ,UNICOM_FREQ,FSS_NAME,CHART_NAME,FUEL_TYPES,"
             "BCN_LENS_COLOR,ARPT_STATUS\n"
-            "00816.,A,DVT,KDVT,PHOENIX DEER VALLEY,PHOENIX,AZ,US,PU,PU,33.6883056,-112.0825556,"
+            "2026/01/22,00816.,A,DVT,KDVT,PHOENIX DEER VALLEY,PHOENIX,AZ,US,PU,PU,33.6883056,-112.0825556,"
             "1478,10,E,1000,ATCT,118.4,122.95,PRESCOTT,PHOENIX,100LL,CG,O\n",
         )
         zf.writestr(
@@ -61,9 +61,11 @@ def _make_tiny_archives(base_dir: Path) -> dict[str, Path]:
     iap[36:38] = list("PC")
     iap[38:39] = list("0")
     iap[47:49] = list("IF")
+    hdr01 = ("HDR01FAACIFP18         P0132       2601" + " " * 132)[:132]
+    hdr02 = ("HDR0222-JAN-2026 19-FEB-2026" + " " * 132)[:132]
     cifp_zip = base_dir / "cifp.zip"
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
-        zf.writestr("FAACIFP18", "".join(wp) + "\n" + "".join(iap) + "\n")
+        zf.writestr("FAACIFP18", hdr01 + "\n" + hdr02 + "\n" + "".join(wp) + "\n" + "".join(iap) + "\n")
     return {"nasr": nasr_zip, "cifp": cifp_zip}
 
 

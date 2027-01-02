@@ -134,6 +134,10 @@ class NavDatabase:
     def effective_end_utc(self) -> str:
         return self.metadata().get("effective_end_utc", "")
 
+    @property
+    def dof_currency_date(self) -> str:
+        return self.metadata().get("dof_currency_date", "")
+
     def currency(self, query_utc: datetime | None = None) -> CurrencyAssessment:
         """Evaluate whether this database snapshot is current for `query_utc`."""
         return assess_currency(self.airac_cycle, query_utc=query_utc)

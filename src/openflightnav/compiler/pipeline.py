@@ -25,6 +25,13 @@ from openflightnav.compiler.airspace import (
 )
 from openflightnav.compiler.cifp import CifpReferenceContext, ingest_cifp_zip
 from openflightnav.compiler.dof import ingest_dof_zip
+from openflightnav.compiler.effective_dates import (
+    extract_airspace_shp_effective_date,
+    extract_cifp_effective_info,
+    extract_dof_currency_date,
+    extract_nasr_effective_date,
+    validate_archive_effective_date,
+)
 from openflightnav.compiler.nasr import ingest_nasr_zip
 from openflightnav.geo import haversine_m
 from openflightnav.magnetic import IGRFModel
@@ -48,6 +55,8 @@ class BuildReport:
     timings_sec: dict[str, float]
     anomaly_count: int
     provenance_sources: list[str] = field(default_factory=list)
+    dof_currency_date: str | None = None
+    verified_effective_dates: dict[str, str] = field(default_factory=dict)
 
 
 def _hash_file(path: Path) -> tuple[str, int]:
@@ -173,6 +182,7 @@ def compile_airac(
     deterministic: bool = True,
     validate: bool = True,
     write_manifest: bool = False,
+    require_effective_date: bool = True,
 ) -> BuildReport:
     """Compile public US aeronautical archives into a deterministic OpenFlightNav SQLite DB.
 
@@ -188,6 +198,47 @@ def compile_airac(
     cyc = cycle_from_id(airac_cycle)
     eff_start = cyc.effective_start_utc.isoformat()
     eff_end = cyc.effective_end_utc.isoformat()
+
+    # Fail-closed embedded FAA effective date cross-validation & DOF currency extraction (AVN-07)
+    verified_dates: dict[str, str] = {}
+    if nasr_zip is not None:
+        nasr_eff = extract_nasr_effective_date(nasr_zip)
+        validate_archive_effective_date(
+            "FAA NASR", cyc, nasr_eff, require_date=require_effective_date
+        )
+        if nasr_eff is not None:
+            verified_dates["nasr_csv"] = nasr_eff.isoformat()
+    if cifp_zip is not None:
+        cifp_cyc, cifp_eff = extract_cifp_effective_info(cifp_zip)
+        validate_archive_effective_date(
+            "FAA CIFP",
+            cyc,
+            cifp_eff,
+            found_cycle_id=cifp_cyc,
+            require_date=require_effective_date,
+        )
+        if cifp_eff is not None:
+            verified_dates["cifp"] = cifp_eff.isoformat()
+    if airspace_shp_zip is not None:
+        shp_eff = extract_airspace_shp_effective_date(airspace_shp_zip)
+        if shp_eff is not None:
+            validate_archive_effective_date(
+                "FAA Class Airspace Shapefile", cyc, shp_eff, require_date=False
+            )
+            verified_dates["airspace_shp"] = shp_eff.isoformat()
+
+    dof_currency_date: str | None = None
+    if dof_zip is not None:
+        parsed_dof_date = extract_dof_currency_date(dof_zip)
+        if parsed_dof_date is None:
+            if require_effective_date:
+                raise ValueError(
+                    "FAA DOF archive is missing a parseable CURRENCY DATE header (fail-closed)"
+                )
+            dof_currency_date = "UNKNOWN"
+        else:
+            dof_currency_date = parsed_dof_date.isoformat()
+
     out_p = Path(output_path)
     out_p.parent.mkdir(parents=True, exist_ok=True)
     tmp_p = out_p.with_name(f".{out_p.name}.tmp.{os.getpid()}")
@@ -296,21 +347,30 @@ def compile_airac(
             )
             sources_used.append(f"FAA_ADDS_BOUNDARY_{cyc.cycle_id}")
 
-        # 5. FAA Digital Obstacle File (DOF)
+        # 5. FAA Digital Obstacle File (DOF — rolling daily snapshot, stamped independently of AIRAC)
         if dof_zip is not None:
             t0 = time.perf_counter()
-            n_obs = ingest_dof_zip(conn, dof_zip, f"FAA_DOF_{cyc.cycle_id}", min_agl_ft=min_obstacle_agl_ft)
+            if dof_currency_date and dof_currency_date != "UNKNOWN":
+                dof_sid = f"FAA_DOF_{dof_currency_date.replace('-', '')}"
+                dof_airac_tag = f"DOF_{dof_currency_date}"
+                dof_eff_start = f"{dof_currency_date}T00:00:00+00:00"
+            else:
+                dof_sid = f"FAA_DOF_{cyc.cycle_id}"
+                dof_airac_tag = "ROLLING_DAILY"
+                dof_eff_start = "UNKNOWN"
+            n_obs = ingest_dof_zip(conn, dof_zip, dof_sid, min_agl_ft=min_obstacle_agl_ft)
             timings["ingest_dof"] = round(time.perf_counter() - t0, 4)
             counts["obstacles"] = n_obs
             _record_provenance(
-                conn, f"FAA_DOF_{cyc.cycle_id}", "FAA Aeronautical Information Services",
-                "FAA Digital Obstacle File (DOF)", cyc.cycle_id, eff_start, eff_end,
+                conn, dof_sid, "FAA Aeronautical Information Services",
+                "FAA Digital Obstacle File (DOF)", dof_airac_tag, dof_eff_start, "ROLLING_DAILY",
                 LicenseClass.US_GOV_PUBLIC_DOMAIN,
-                "U.S. Government public domain (17 U.S.C. § 105); 56-day FAA cycle.",
+                "U.S. Government public domain (17 U.S.C. § 105); rolling daily FAA DOF snapshot "
+                "(DAILY_DOF_DAT.ZIP), tracked independently of 28-day AIRAC.",
                 Path(dof_zip), n_obs,
                 "https://www.faa.gov/air_traffic/flight_info/aeronav/digital_products/dof/",
             )
-            sources_used.append(f"FAA_DOF_{cyc.cycle_id}")
+            sources_used.append(dof_sid)
 
         # 6. Bundled IAGA IGRF-14 Magnetic Field Model
         t0 = time.perf_counter()
@@ -360,6 +420,11 @@ def compile_airac(
             ),
             "sources": json.dumps(sorted(sources_used)),
         }
+        if verified_dates:
+            meta["embedded_effective_dates"] = json.dumps(verified_dates, sort_keys=True)
+        if dof_currency_date is not None:
+            meta["dof_currency_date"] = dof_currency_date
+            meta["dof_source_cadence"] = "DAILY_ROLLING"
         conn.executemany(
             "INSERT INTO build_metadata (key, value) VALUES (?, ?)",
             sorted(meta.items()),
@@ -407,6 +472,8 @@ def compile_airac(
         timings_sec=timings,
         anomaly_count=anomaly_count,
         provenance_sources=sorted(sources_used),
+        dof_currency_date=dof_currency_date,
+        verified_effective_dates=verified_dates,
     )
 
     if write_manifest:

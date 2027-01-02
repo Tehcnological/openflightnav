@@ -43,18 +43,18 @@ def _pad132(s: str) -> str:
 
 def _make_minimal_nasr(path: Path, *, include_missing_coord: bool = False, disp_lat: str = "") -> None:
     apt_csv = (
-        "SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
+        "EFF_DATE,SITE_NO,SITE_TYPE_CODE,ARPT_ID,ICAO_ID,ARPT_NAME,CITY,STATE_CODE,COUNTRY_CODE,"
         "OWNERSHIP_TYPE_CODE,FACILITY_USE_CODE,LAT_DECIMAL,LONG_DECIMAL,ELEV,MAG_VARN,"
         "MAG_HEMIS,TPA,TWR_TYPE_CODE,CTAF_FREQ,UNICOM_FREQ,FSS_NAME,CHART_NAME,FUEL_TYPES,"
         "BCN_LENS_COLOR,ARPT_STATUS\n"
-        "10001.,A,TST,KTST,TEST FIELD,TEST CITY,AZ,US,PU,PU,33.500000,-112.000000,"
+        "2026/01/22,10001.,A,TST,KTST,TEST FIELD,TEST CITY,AZ,US,PU,PU,33.500000,-112.000000,"
         "1200,10,E,1000,NON-ATCT,122.8,122.8,PRESCOTT,PHOENIX,100LL,CG,O\n"
-        "10002.,A,ANT,KANT,ANTIMERIDIAN STRIP,SHEMYA,AK,US,PU,PU,52.700000,179.920000,"
+        "2026/01/22,10002.,A,ANT,KANT,ANTIMERIDIAN STRIP,SHEMYA,AK,US,PU,PU,52.700000,179.920000,"
         "100,5,E,1000,NON-ATCT,122.9,,ANCHORAGE,ALEUTIAN,,CG,O\n"
     )
     if include_missing_coord:
         apt_csv += (
-            "10003.,A,BAD,KBAD,MISSING COORD FIELD,NOWHERE,AZ,US,PR,PR,,,"
+            "2026/01/22,10003.,A,BAD,KBAD,MISSING COORD FIELD,NOWHERE,AZ,US,PR,PR,,,"
             "500,10,E,,NON-ATCT,,,,,,O\n"
         )
 
@@ -162,12 +162,18 @@ def test_malformed_inputs_anomalies_and_cifp_pp_waas_parsing(tmp_path: Path) -> 
     with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
         zf.writestr(
             "FAACIFP18",
-            _pad132("".join(pg)) + _pad132("".join(pf)) + _pad132("".join(pp1)) + _pad132("".join(pp2)),
+            _pad132("HDR01FAACIFP18         P0132       2601")
+            + _pad132("HDR0222-JAN-2026 19-FEB-2026")
+            + _pad132("".join(pg))
+            + _pad132("".join(pf))
+            + _pad132("".join(pp1))
+            + _pad132("".join(pp2)),
         )
 
     # DOF with duplicate OAS, header line, and low/high obstacles
     dof_zip = tmp_path / "dof.zip"
     dof_txt = (
+        "  CURRENCY DATE: 01/22/2026\n"
         "HEADER LINE IGNORED\n"
         "04-111111 O US AZ TEST             33 30 00.00N 112 00 00.00W TOWER              1 00090 01290 N 1 1 N 2024AWP0001\n"
         "04-111111 O US AZ TEST             33 30 00.00N 112 00 00.00W TOWER              1 00090 01290 N 1 1 N 2024AWP0001\n"

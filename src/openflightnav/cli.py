@@ -51,6 +51,11 @@ def main(argv: list[str] | None = None) -> int:
         action="store_true",
         help="Write companion .sha256 and .manifest.json sidecar files atomically after validation",
     )
+    p_comp.add_argument(
+        "--allow-missing-effective-date",
+        action="store_true",
+        help="Allow synthetic/test archives lacking embedded FAA effective dates (disables fail-closed check)",
+    )
 
     # validate
     p_val = sub.add_parser("validate", help="Run strict schema, R-Tree, coordinate, and IGRF validation.")
@@ -128,6 +133,7 @@ def main(argv: list[str] | None = None) -> int:
             dof_zip=args.dof,
             min_obstacle_agl_ft=args.min_agl,
             write_manifest=args.write_manifest,
+            require_effective_date=not args.allow_missing_effective_date,
         )
         print(json.dumps(asdict(rep), indent=2))
         return 0

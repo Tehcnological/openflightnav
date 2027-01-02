@@ -10,9 +10,11 @@ Verifies Schema v2 additive compatibility against:
 
 from __future__ import annotations
 
+import argparse
 import json
 import os
 import subprocess
+import sys
 import tempfile
 from pathlib import Path
 
@@ -113,7 +115,12 @@ console.log(JSON.stringify({{
         payload_path.unlink(missing_ok=True)
 
 
-def verify_sightline_suite(catalog_v2_dir: Path, sightline_dir: Path, use_v2_sdk: bool) -> dict:
+def verify_sightline_suite(
+    catalog_v2_dir: Path,
+    sightline_dir: Path,
+    use_v2_sdk: bool,
+    python_exe: Path | None = None,
+) -> dict:
     """Run actual SightLine Phase 5 `test_ofn_adapter.py` against Schema v2 catalog."""
     env = dict(os.environ)
     env["OPENFLIGHTNAV_CATALOG_DIR"] = str(catalog_v2_dir)
@@ -123,10 +130,10 @@ def verify_sightline_suite(catalog_v2_dir: Path, sightline_dir: Path, use_v2_sdk
     else:
         env.pop("PYTHONPATH", None)
 
-    pytest_exe = Path(r"B:\sightline-work\venv\Scripts\pytest.exe")
+    py_exe = python_exe or Path(os.environ.get("SIGHTLINE_PYTHON") or sys.executable)
     test_file = sightline_dir / "experiments" / "phase5" / "04-openflightnav-context" / "test_ofn_adapter.py"
     proc = subprocess.run(
-        [str(pytest_exe), "-q", str(test_file)],
+        [str(py_exe), "-m", "pytest", "-q", str(test_file)],
         env=env,
         capture_output=True,
         text=True,
@@ -140,14 +147,59 @@ def verify_sightline_suite(catalog_v2_dir: Path, sightline_dir: Path, use_v2_sdk
     }
 
 
+def _parse_args() -> argparse.Namespace:
+    default_ofn_v2 = os.environ.get("OFN_V2_DIR") or str(Path(__file__).resolve().parents[1] / "cache" / "out_v2")
+    parser = argparse.ArgumentParser(
+        description="Verify OpenFlightNav Schema v2 downstream compatibility with SightLine and WebGlass."
+    )
+    parser.add_argument(
+        "--ofn-v2-dir",
+        type=Path,
+        default=Path(default_ofn_v2),
+        help="Directory containing compiled Schema v2 SQLite DBs (env: OFN_V2_DIR).",
+    )
+    parser.add_argument(
+        "--sightline-dir",
+        type=Path,
+        default=Path(os.environ["SIGHTLINE_DIR"]) if os.environ.get("SIGHTLINE_DIR") else None,
+        help="Path to SightLine repository checkout (env: SIGHTLINE_DIR).",
+    )
+    parser.add_argument(
+        "--webglass-dir",
+        type=Path,
+        default=Path(os.environ["WEBGLASS_DIR"]) if os.environ.get("WEBGLASS_DIR") else None,
+        help="Path to WebGlass repository checkout (env: WEBGLASS_DIR).",
+    )
+    parser.add_argument(
+        "--sightline-python",
+        type=Path,
+        default=Path(os.environ.get("SIGHTLINE_PYTHON") or sys.executable),
+        help="Python executable for running SightLine pytest (env: SIGHTLINE_PYTHON; default: sys.executable).",
+    )
+    parser.add_argument(
+        "--airac-cycle",
+        default=os.environ.get("OFN_AIRAC_CYCLE", "2613"),
+        help="AIRAC cycle filename suffix for WebGlass bridge check (env: OFN_AIRAC_CYCLE; default: 2613).",
+    )
+    return parser.parse_args()
+
+
 if __name__ == "__main__":
-    cat_v2 = Path(r"C:\Users\Chris\.cmdeck\projects\openflightnav\cache\out_v2")
-    sl_dir = Path(r"C:\Users\Chris\.cmdeck\projects\sightline")
-    wg_dir = Path(r"C:\Users\Chris\T3\glass-pfd")
+    args = _parse_args()
+    if args.sightline_dir is None or args.webglass_dir is None:
+        raise SystemExit(
+            "Both --sightline-dir (or SIGHTLINE_DIR) and --webglass-dir (or WEBGLASS_DIR) are required."
+        )
 
     out = {
-        "sightline_v010_wheel_on_v2_db": verify_sightline_suite(cat_v2, sl_dir, use_v2_sdk=False),
-        "sightline_v2_sdk_on_v2_db": verify_sightline_suite(cat_v2, sl_dir, use_v2_sdk=True),
-        "webglass_procflow_bridge": verify_webglass_bridge(cat_v2 / "openflightnav_2613.sqlite", wg_dir),
+        "sightline_v010_wheel_on_v2_db": verify_sightline_suite(
+            args.ofn_v2_dir, args.sightline_dir, use_v2_sdk=False, python_exe=args.sightline_python
+        ),
+        "sightline_v2_sdk_on_v2_db": verify_sightline_suite(
+            args.ofn_v2_dir, args.sightline_dir, use_v2_sdk=True, python_exe=args.sightline_python
+        ),
+        "webglass_procflow_bridge": verify_webglass_bridge(
+            args.ofn_v2_dir / f"openflightnav_{args.airac_cycle}.sqlite", args.webglass_dir
+        ),
     }
     print(json.dumps(out, indent=2))

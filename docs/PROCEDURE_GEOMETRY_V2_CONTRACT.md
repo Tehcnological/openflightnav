@@ -34,7 +34,7 @@ In OpenFlightNav `v0.1.0`, `compiler/cifp.py` used `"M" in wp_desc[2:4]` per row
 | **SightLine 6-Airport Subset** (`KDVT/KFFZ/KPRC/KAVQ/KSDL/KBTP`) | `27` | `27` | `77` (`74.0%` dropped) | `104` |
 
 **Action required for downstream consumers with persistent caches (specifically SightLine):**
-Live compatibility testing against SightLine's `test_ofn_adapter.py` proved that while both SightLine's `v0.1.0` wheel and OpenFlightNav `v2` SDK pass `12/12` tests cleanly on Schema v2 databases, SightLine's disk tile cache key (`ofn_tile_cache.v2|{airac_cycle}|...`) does **not** include `db.schema_version`. Before switching SightLine's catalog directory from Schema v1 to Schema v2, SightLine should either include `db.schema_version` in its cache key or clear cached tiles under `B:\sightline-work\phase5\cache\ofn\v2\` so stale v0.1.0 `is_missed_approach` flags are not served alongside live v2 queries.
+Live compatibility testing against SightLine's `test_ofn_adapter.py` proved that while both SightLine's `v0.1.0` wheel and OpenFlightNav `v2` SDK pass `12/12` tests cleanly on Schema v2 databases, SightLine's disk tile cache key (`ofn_tile_cache.v2|{airac_cycle}|...`) does **not** include `db.schema_version`. Before switching SightLine's catalog directory from Schema v1 to Schema v2, SightLine should either include `db.schema_version` in its cache key or clear cached tiles under `<consumer-cache-dir>/phase5/cache/ofn/v2/` so stale v0.1.0 `is_missed_approach` flags are not served alongside live v2 queries.
 
 ---
 

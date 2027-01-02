@@ -1,0 +1,650 @@
+{
+  "schema_version": "2.1",
+  "catalog_id": "openflightnav-ciforsci-verification-catalog-v0.3.0",
+  "project_name": "openflightnav",
+  "project_versions_covered": {
+    "frozen_baseline": {
+      "version": "0.2.1",
+      "schema_version": "2.0.0",
+      "git_commit_sha": "3c903086697c383b5145ccef52bfc19cdcc9c249"
+    },
+    "frozen_wave1": {
+      "version": "0.2.2",
+      "schema_version": "2.0.0",
+      "git_commit_sha": "854d1c13f8073044d1f9469b394672005ae067a5",
+      "parent_sha": "3c903086697c383b5145ccef52bfc19cdcc9c249",
+      "status": "FROZEN_AND_ACCEPTED"
+    },
+    "wave2_candidate": {
+      "version": "0.3.0",
+      "schema_version": "2.1.0",
+      "git_commit_sha": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "parent_sha": "cf33655f1d2de72d6d74bd9f61d56b5a8c6a0698",
+      "wave1_base_sha": "854d1c13f8073044d1f9469b394672005ae067a5",
+      "acceptance_verdict": "ACCEPTED"
+    },
+    "psec2_security_branch": {
+      "git_commit_sha": "b152beff75760cda8df304b85643760bb9ac2bcd",
+      "base_sha": "3c903086697c383b5145ccef52bfc19cdcc9c249",
+      "findings_remediated": [
+        "AVN-06",
+        "AVN-07",
+        "AVN-08",
+        "AVN-09"
+      ],
+      "commits": {
+        "AVN-08": "d52063ccfacc558007eb4be38380ffa1d0192f88",
+        "AVN-07": "6f741d6655dd0a4edaae2e7142120426a37ceadc",
+        "AVN-06": "a43969cd0ff55cd94bf85f8739b073368a560769",
+        "AVN-09": "c42d5fdad025257f4d1813bdef3228b41a906dcd",
+        "security_tests": "b152beff75760cda8df304b85643760bb9ac2bcd"
+      },
+      "status": "INTEGRATED_AND_VERIFIED"
+    },
+    "combined_v030_psec2_candidate": {
+      "version": "0.3.0",
+      "schema_version": "2.1.0",
+      "git_commit_sha": "c639d02991dcb14b8519564db3524155d050965c",
+      "first_parent_wave2_sha": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "second_parent_psec2_sha": "b152beff75760cda8df304b85643760bb9ac2bcd",
+      "wave1_ancestor_sha": "854d1c13f8073044d1f9469b394672005ae067a5",
+      "baseline_ancestor_sha": "3c903086697c383b5145ccef52bfc19cdcc9c249",
+      "staged_airac_2613_sha256": "b561a173f66cf56275281f2296ffb61035702915a7b70e5eaaaede60e11798fa",
+      "staged_airac_2613_size_bytes": 666284032,
+      "acceptance_verdict": "SEALED_ACCEPTED",
+      "staged_airac_2613_artifact": "openflightnav_2613.sqlite (AIRAC 2613, Schema 2.1.0)"
+    }
+  },
+  "domain": "aeronautical-geodesy-and-spatial-data-engineering",
+  "generated_utc": "2027-01-02T06:08:02Z",
+  "campaign": "OpenFlightNav Navigation Geometry, Data Integrity, Security Hardening (PSEC-2 AVN-06..09) & Reproducibility Campaign \u2014 Sealed Combined Verification Catalog (Waves 1-2 + PSEC-2)",
+  "downstream_06_status": "CLOSED",
+  "operational_scope_and_disclaimer": {
+    "research_and_offline_only": true,
+    "regulatory_certification": "NONE",
+    "esri_credits_spent": 0,
+    "is_official_ais_schema": false,
+    "official_ais_product_files_found": false,
+    "disclaimer": "OpenFlightNav processes publicly available U.S. Government aeronautical data (17 U.S.C. \u00a7 105) and public scientific geomagnetic models (IAGA IGRF-14) under Apache-2.0 strictly for offline research, visualization, and software-engineering verification. Neither OpenFlightNav nor this verification catalog constitutes FAA certification, RTCA DO-200B LOA assurance, obstacle clearance verification, or operational IFR navigation suitability. All claims are bounded strictly to mathematical and software implementation properties under stated assumptions."
+  },
+  "policy": {
+    "fail_on_confirmed_violation": true,
+    "fail_on_warning": false,
+    "fail_on_unverifiable": false,
+    "fail_on_infrastructure_failure": true,
+    "allow_llm_to_fail_build": false,
+    "offline_only": true,
+    "strict_epistemic_non_fabrication": true,
+    "zero_unjustified_status_suppression": true,
+    "zero_xfails_in_promoted_suite": true
+  },
+  "provenance": {
+    "environment": {
+      "python_version": "3.11.9",
+      "platform": "Windows-10-10.0.26300-SP0",
+      "sqlite_version": "3.45.1",
+      "pytest_version": "9.2.0",
+      "ruff_exit_code": 0,
+      "matlab_version": "26.2.0.3491903 (R2026b) Update 4",
+      "arcgis_pro_version": "3.8.4371",
+      "arcgis_aeronautical_extension": "Available"
+    },
+    "repository_hygiene_verified": {
+      "openflightnav_baseline_head": "3c903086697c383b5145ccef52bfc19cdcc9c249",
+      "openflightnav_wave1_head": "854d1c13f8073044d1f9469b394672005ae067a5",
+      "openflightnav_wave2_head": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "openflightnav_psec2_head": "b152beff75760cda8df304b85643760bb9ac2bcd",
+      "openflightnav_combined_head": "c639d02991dcb14b8519564db3524155d050965c",
+      "ancestry_verified_base_w1_w2_psec2": true,
+      "all_verification_trees_clean": true
+    },
+    "artifact_sha256": {
+      "tests/test_property_geodesic_and_magvar.py": "ed9691a87f685cdc1a4b340471c62f6f6b39eea6303207be02fad7ae0b78b465",
+      "cache/out/openflightnav_2601.sqlite": "2bbbe46c0b1fa7667551516ad416ada9a02b8315c548da26d04d1a2d9e7d71c5",
+      "cache/out/openflightnav_2613.sqlite": "6f8c7ded098144582cb751b00e6d9992e118129e3ba3b746c776d362ce538eaa",
+      "airac_2613_v0.2.2/openflightnav_2613.sqlite": "6f3cfebcfde2aa5c80e41cc83173c0dec49f7086a4c969415761bb023b958f85",
+      "airac_2613_v0.3.0_pre_psec2/openflightnav_2613.sqlite": "dd0e63fa998ab3cc30c659bae946eb9c0cd2b99320748e54b6608d4467096d3b",
+      "verification_evidence_archive/matlab_wave2_v030.json": "ae1db17d4815d07e1e21601ce11e4f70eaa681575fef82d22783b637b20df8d1",
+      "verification_evidence_archive/arcgis_wave2_v030.json": "f90198381d7411eaa2aac8b17ac3f24b97ac69cf0a4dff0e97c0173405df68c5",
+      "verification_evidence_archive/nationwide_epistemic_v030.json": "611ace6d6a5deb018dbfe1f2d6e338cbdb8af877c77ad2d32d0f42c846302360",
+      "verification_evidence_archive/recheck_adv_wave2_v030.json": "61903068e60b1cf21fafbf40d511552c3c0a7c7552e86c3f1f958c8bc0ed2d22",
+      "src/openflightnav/data/igrf14coeffs.txt": "95b08e08f58c637375a7168592e21ec4a3eeef058f37560f1210e61e87f8e77a",
+      "src/openflightnav/compiler/airspace.py": "6b774380524e64f4968a9c65bd0955dfeff3a5f068ccbc17a1198e81f521065c",
+      "src/openflightnav/compiler/effective_dates.py": "592f4f54a0fe887954bf2caad07fadb17f8f8d32cafd04f4e837e85081807e5a",
+      "src/openflightnav/compiler/downloader.py": "cc708f6baaa70175f2c12e2a7ccf99133c40bdfa766aab4a8a5f1483a8b8dc6a",
+      "src/openflightnav/compiler/pipeline.py": "a0c0d2e3f3bb5f461771f121a4742cbd427f0a000bef1e495c810dc8f9512204",
+      "src/openflightnav/validation.py": "af6126ab2161772285b7d40697f12fea4783a9b8b615f8f6b1bee345aa25d188",
+      "src/openflightnav/database.py": "6fd2f96609d4eaa03b7685b056706c61dde11770c8a5802570f9dcbcc39cc553",
+      ".github/workflows/airac-update.yml": "1840a89b353f88b3be6af57cb1637b8df26d6b73644e5bbe3411d85c9108e8f0",
+      ".github/workflows/ci.yml": "7118e1c311efa6972fc937ce3d2c3d18cdf9641874cd36a9dd49a7a18fd4bb95",
+      "tests/test_security_psec2_remediation.py": "845be84cf0d212ebeb0466d708d478d284eaf5a94429d38672fda87dd7710830",
+      "tests/test_adversarial_parsing_and_geometry.py": "4199b259f22adcc23c895d05f1eb38dcf84af0e01b4220ecb3e6379540a40731",
+      "tests/test_metamorphic_procedures.py": "0d19c8c90702684c407ef2eea8f68df882b7f27adc46d9325de18d5a82e53e10",
+      "tests/test_wave1_remediation.py": "0beab216ac13dde2f8e900f93fcc634cd6a2ed10b8aa8d21ff0c33372cbf14cd",
+      "tests/test_wave2_remediation.py": "49543d85c2da1192b2cf489a83b48d5b6aca259e6ee61a0b49665b39bb96fb34",
+      "airac_2613_v0.3.0_psec2/openflightnav_2613.sqlite": "b561a173f66cf56275281f2296ffb61035702915a7b70e5eaaaede60e11798fa",
+      "airac_2613_v0.3.0_psec2/diff_vs_stage_v030.json": "63d46fcdd7ba0ed07abf916daadce89a160dcabb8fd095934c45b46248d8a7af",
+      "airac_2613_v0.3.0_psec2/downstream_spotcheck_psec.json": "58865bfca1c32458e07d729950fc9615ea570d58edae4c21664d043ee6e9a3d1"
+    }
+  },
+  "reference_sources": [
+    {
+      "ref_id": "karney-2013",
+      "title": "Algorithms for geodesics",
+      "citation": "C. F. F. Karney (2013), Journal of Geodesy 87(1), 43-55",
+      "doi": "10.1007/s00190-012-0578-z"
+    },
+    {
+      "ref_id": "igrf-14",
+      "title": "International Geomagnetic Reference Field: 14th Generation (IGRF-14, 1900-2030)",
+      "citation": "IAGA Working Group V-MOD / NOAA NCEI (2025)"
+    },
+    {
+      "ref_id": "arinc-424-18",
+      "title": "Navigation System Data Base Specification (ARINC 424-18)",
+      "citation": "Aeronautical Radio, Inc. \u2014 Path & Terminator Semantics, \u00a74.1.29 PT, \u00a75.17 Waypoint Description, \u00a75.29 Altitude Description"
+    },
+    {
+      "ref_id": "icao-annex-15",
+      "title": "Aeronautical Information Services \u2014 28-Day AIRAC Calendar & 0901Z Effective Cycle",
+      "citation": "ICAO Annex 15 / FAA Aeronautical Information Services"
+    },
+    {
+      "ref_id": "rfc-7946",
+      "title": "The GeoJSON Format (WGS84 Coordinate Bounds & Antimeridian Cutting)",
+      "citation": "H. Butler et al. (2016), IETF RFC 7946",
+      "doi": "10.17487/RFC7946"
+    },
+    {
+      "ref_id": "faa-public-domain",
+      "title": "FAA NASR 28-Day Subscription, CIFP (FAACIFP18), Class Airspace Shapefiles, and DOF",
+      "citation": "Federal Aviation Administration Aeronautical Information Services (17 U.S.C. \u00a7 105 Public Domain)"
+    }
+  ],
+  "deterministic_seeds": {
+    "SEED_METRIC": {
+      "value": 20260101,
+      "trials": 1000,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "WGS84 geodesic metric axioms"
+    },
+    "SEED_ROUNDTRIP": {
+      "value": 20260102,
+      "trials": 2200,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "Direct/Inverse closure + Clairaut constant incl. \u00b189.5\u00b0, antimeridian, near-antipodal"
+    },
+    "SEED_METAMORPHIC": {
+      "value": 20260103,
+      "trials": 500,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "Longitude-translation and N/S + E/W reflection symmetries"
+    },
+    "SEED_INTERSECT": {
+      "value": 20260104,
+      "trials": 300,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "Geodesic ray-ray intersection swap/origin-slide invariance and parallel/diverging rejection"
+    },
+    "SEED_ARC": {
+      "value": 20260105,
+      "trials": 450,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "geodesic_arc_points radius/sagitta/shift/chirality (300) + ray-circle (150)"
+    },
+    "SEED_IGRF": {
+      "value": 20260106,
+      "trials": 627,
+      "suite": "test_property_geodesic_and_magvar.py",
+      "scope": "IGRF-14 global grid, antimeridian continuity, altitude/secular smoothness, MagVar round-trip"
+    },
+    "SEED_SHIFT": {
+      "value": 20260201,
+      "trials": 40,
+      "suite": "test_metamorphic_procedures.py",
+      "scope": "Full multi-leg longitude-shift invariance incl. \u00b1180\u00b0 crossings"
+    },
+    "SEED_REFLECT": {
+      "value": 20260202,
+      "trials": 30,
+      "suite": "test_metamorphic_procedures.py",
+      "scope": "East-West reflection chirality across resolved/nominal terminators"
+    },
+    "SEED_MAG_TRUE": {
+      "value": 20260203,
+      "trials": 50,
+      "suite": "test_metamorphic_procedures.py",
+      "scope": "Magnetic-vs-True metamorphic equivalence"
+    },
+    "SEED_NONFAB": {
+      "value": 20260204,
+      "trials": 500,
+      "suite": "test_metamorphic_procedures.py",
+      "scope": "Randomized 23+2 terminator chains testing epistemic non-fabrication"
+    },
+    "SEED_ANTIMERIDIAN": {
+      "value": 20260205,
+      "trials": 50,
+      "suite": "test_metamorphic_procedures.py",
+      "scope": "RFC 7946 antimeridian split invariant on TF, RF, HM"
+    },
+    "SEED_FUZZ": {
+      "value": 20260301,
+      "trials": 100,
+      "suite": "test_adversarial_parsing_and_geometry.py",
+      "scope": "Random ASCII byte-mutation fuzzing of 132-byte ARINC 424-18 records"
+    }
+  },
+  "verification_suites": [
+    {
+      "suite_id": "ofn_v030_psec2_unit_property_metamorphic_adversarial_security",
+      "title": "OpenFlightNav Combined v0.3.0+PSEC-2 (Schema 2.1.0 @ c639d029) Full Promoted Pytest, Security & Ruff Suite",
+      "category": "unit_property_metamorphic_adversarial_security",
+      "reproducible_command": "ruff check src/ tests/ verification/ && pytest -v tests/",
+      "outcome": {
+        "status": "PASSED",
+        "ruff_exit_code": 0,
+        "passed": 127,
+        "failed": 0,
+        "xfailed": 0,
+        "skipped": 6,
+        "security_regression_tests_passed": "10/10",
+        "skipped_note": "6 tests in test_real_faa_regression.py gated on local FAA DB env vars"
+      }
+    },
+    {
+      "suite_id": "ofn_v030_psec2_real_faa_regression",
+      "title": "Real FAA AIRAC 2613 Schema v1/v2.1 Negotiation & Regression on Combined v0.3.0+PSEC-2 DB",
+      "category": "real_faa_regression",
+      "reproducible_command": "OFN_TEST_V1_DB_DIR=<v1_db_dir> OFN_TEST_V2_DB_DIR=<v2_1_db_dir> pytest -v tests/test_real_faa_regression.py",
+      "outcome": {
+        "status": "PASSED",
+        "passed": 2,
+        "failed": 0,
+        "skipped": 4,
+        "duration_sec": 0.66
+      }
+    },
+    {
+      "suite_id": "ofn_v030_psec2_airac2613_determinism_and_parity",
+      "title": "Combined AIRAC 2613 Fail-Closed Compilation, Byte-for-Byte Determinism, 58/58 Validation & Table Parity",
+      "category": "determinism_security_integrity",
+      "evidence_file": "diff_vs_stage_v030.json",
+      "measured": {
+        "require_effective_date": true,
+        "verified_effective_dates": {
+          "nasr_csv": "2026-12-24",
+          "cifp": "2026-12-24"
+        },
+        "dof_currency_date": "2027-01-01",
+        "dof_source_cadence": "DAILY_ROLLING",
+        "combined_db_sha256": "b561a173f66cf56275281f2296ffb61035702915a7b70e5eaaaede60e11798fa",
+        "combined_db_size_bytes": 666284032,
+        "determinism_byte_exact_match": true,
+        "detcheck_deleted_immediately": true,
+        "validate_database_passed": true,
+        "validate_database_checks": "58/58",
+        "wave2_checks": 42,
+        "avn07_temporal_provenance_checks": 16,
+        "exact_row_match_tables_vs_v030": "23/24 non-metadata tables bit-exact (airports, runways, runway_ends, frequencies, airport_remarks, navaids, waypoints, airways, procedure_legs, procedure_leg_geometries, localizers, gbas_paths, fas_blocks, airspace_volumes, magnetic_model, data_anomalies, and all 7 R-Tree tables); obstacles 665,781/665,781 bit-exact excluding source_id (upgraded FAA_DOF_2613 -> FAA_DOF_20270101 under AVN-07)",
+        "geometry_procedure_epistemic_differences_vs_v030": 0,
+        "build_metadata_diff": {
+          "added": {
+            "dof_currency_date": "2027-01-01",
+            "dof_source_cadence": "DAILY_ROLLING",
+            "embedded_effective_dates": "{\"cifp\": \"2026-12-24\", \"nasr_csv\": \"2026-12-24\"}"
+          },
+          "removed": {},
+          "changed": {
+            "sources": {
+              "v030": "[\"FAA_CIFP_2613\", \"FAA_DOF_2613\", \"FAA_NASR_2613\", \"FAA_NASR_SHP_2613\", \"IAGA_IGRF14\"]",
+              "psec": "[\"FAA_CIFP_2613\", \"FAA_DOF_20270101\", \"FAA_NASR_2613\", \"FAA_NASR_SHP_2613\", \"IAGA_IGRF14\"]"
+            }
+          }
+        },
+        "source_provenance_diff": {
+          "v030_only": {
+            "FAA_DOF_2613": [
+              "FAA_DOF_2613",
+              "2613",
+              "2026-12-24T09:01:00+00:00",
+              "2027-01-21T09:01:00+00:00",
+              "f8a5d2eb6f473cb2d8e1b7bd487599d572443a3b466d54b2f7f0d6f10e4bc51c",
+              665781
+            ]
+          },
+          "psec_only": {
+            "FAA_DOF_20270101": [
+              "FAA_DOF_20270101",
+              "DOF_2027-01-01",
+              "2027-01-01T00:00:00+00:00",
+              "ROLLING_DAILY",
+              "f8a5d2eb6f473cb2d8e1b7bd487599d572443a3b466d54b2f7f0d6f10e4bc51c",
+              665781
+            ]
+          },
+          "changed": {}
+        }
+      },
+      "outcome": {
+        "status": "PASSED"
+      }
+    },
+    {
+      "suite_id": "ofn_v030_matlab_r2026b_differential",
+      "title": "Independent MATLAB R2026b Verification on Wave 2 (v0.3.0, Schema 2.1.0)",
+      "category": "differential_external_matlab",
+      "reproducible_command": "python verification/verify_matlab_pathway.py --db <airac_2613_v030_sqlite>",
+      "evidence_file": "matlab_wave2_v030.json",
+      "preservation_note": "100% preserved across cf33655f..4e55a494: zero non-PI geometries changed in AIRAC 2613 (verified via diff & direct DB cross-check in independent ADV-01..04 re-check).",
+      "claims": [
+        {
+          "claim_id": "ML-GEO-01",
+          "claim": "67 extreme WGS84 inverse (incl. poles, antimeridian, oblique antipodals) & 17 extreme direct cases agree with MATLAB reckon() to <= 0.1 mm; 24/24 NaN/Inf guards raise ValueError.",
+          "measured": {
+            "inv_max_reckon_err_m": 8.99e-05,
+            "dir_max_err_m": 8.15e-05,
+            "ofn03_guards": "24/24",
+            "matlab_distance_oblique_antipodal_failure_m": 100307.82
+          },
+          "status": "PASSED"
+        },
+        {
+          "claim_id": "ML-IGRF-01",
+          "claim": "192 global IGRF-14 grid points (-89.5..+89.5 deg, 0-50 km, 2020-2030) match MATLAB Aerospace Toolbox igrfmagm(..., 14) to <= 1e-5 nT.",
+          "measured": {
+            "max_component_err_nt": 5.92e-09,
+            "max_ddecl_deg": 7.65e-12,
+            "max_dincl_deg": 3.72e-12
+          },
+          "status": "PASSED"
+        },
+        {
+          "claim_id": "ML-PROC-01",
+          "claim": "1,239 real AIRAC 2613 v0.3.0 procedure legs + synthetic FD/CR match MATLAB R2026b solvers within sub-mm linear/intercept and <= 12 mm arc tolerances.",
+          "measured": {
+            "total_real_legs": 1239,
+            "kddc_ci_fsolve_err_m": 3.86e-05,
+            "kbfi_i32l_l32l_cd_true_course_deg": 330.2,
+            "kbfi_cd_fzero_err_m": 2.83e-08,
+            "pasn_spy_6of6_center_err_m": 0.0,
+            "pasn_spy_6of6_max_r_dev_m": 0.00725,
+            "padq_split_vor_boundary_radial_fzero_err_m": 7.07e-09,
+            "ksns_l31_arc_radius_m": 40744.04,
+            "ksns_l31_stored_vs_drawn_diff_m": 0.00081,
+            "highlat_holds_count_ge60N": 397,
+            "highlat_holds_max_asym_m": 0.01784,
+            "highlat_holds_max_closure_m": 0.0,
+            "highlat_tf_scanned_ge60N": 1381,
+            "highlat_tf_gt_1m_count": 0,
+            "highlat_tf_max_sagitta_m": 0.92682
+          },
+          "status": "PASSED"
+        }
+      ],
+      "outcome": {
+        "status": "PASSED",
+        "gates_passed": 15,
+        "gates_total": 15
+      },
+      "psec2_preservation_note": "100% preserved on combined v0.3.0+PSEC-2 (c639d029, DB b561a173...): verified 0 row differences across procedure_legs, procedure_leg_geometries, airspace_volumes, airports, runways, navaids, waypoints, localizers, gbas_paths, magnetic_model, and all 7 R-Trees vs pre-hardening v0.3.0 (dd0e63fa...)."
+    },
+    {
+      "suite_id": "ofn_v030_arcgis_pro38_native_geodesic",
+      "title": "Independent ArcGIS Pro 3.8 Native GEODESIC Verification on Wave 2 (v0.3.0, 0 Esri Credits)",
+      "category": "differential_external_arcgis",
+      "reproducible_command": "arcgispro-py3 python verification/verify_arcgis_pathway.py --db <airac_2613_v030_sqlite>",
+      "evidence_file": "arcgis_wave2_v030.json",
+      "is_official_ais_schema": false,
+      "official_ais_product_files_found": false,
+      "esri_credits_spent": 0,
+      "preservation_note": "100% preserved across cf33655f..4e55a494: zero non-PI geometries changed in AIRAC 2613 (verified via diff & direct DB cross-check in independent ADV-01..04 re-check).",
+      "claims": [
+        {
+          "claim_id": "AG-PROC-01",
+          "claim": "688 real AIRAC 2613 v0.3.0 legs (incl. KDDC CI, KBFI CD, PASN AF, PADQ split-DME AF, KSNS AF, PMDY single-part LineStrings, 68N holds) match ArcGIS Pro 3.8 native GEODESIC.",
+          "measured": {
+            "total_real_legs": 688,
+            "linear_max_len_err_m": 0.00049,
+            "rf_af_max_r_dev_m": 0.01105,
+            "hm_hf_max_closure_m": 0.0,
+            "pmdy_part_count": 1,
+            "pmdy_bbox_lon_spans_deg": [
+              1.9974,
+              2.7739
+            ],
+            "kddc_ci_len_diff_m": 0.000303,
+            "kddc_ci_az_diff_deg": 0.0,
+            "extreme_3way_max_diff_m": 0.0
+          },
+          "status": "PASSED_WITH_SCOPE_LIMIT"
+        },
+        {
+          "claim_id": "AG-SUA-01",
+          "claim": "All 103 circular CIFP SUAs achieve < 1.0 m WGS84 radius error and positive geodesic area; W-291W interpolated to 102 vertices (max edge <= 50 km).",
+          "measured": {
+            "circular_suas_verified": 103,
+            "max_wgs84_radius_err_m": 0.1,
+            "max_wgs84_radius_spread_m": 0.166,
+            "dc_sfra_max_r_err_m": 0.0658,
+            "r7201a_max_r_err_m": 0.0649,
+            "w291w_verts": 102,
+            "w291w_max_edge_m": 20323.35
+          },
+          "status": "PASSED"
+        }
+      ],
+      "outcome": {
+        "status": "PASSED_WITH_SCOPE_LIMIT",
+        "gates_passed": 14,
+        "gates_total": 14,
+        "scope_limit": "is_official_ais_schema=false (Esri official AIS.gdb Product Files unavailable)"
+      },
+      "psec2_preservation_note": "100% preserved on combined v0.3.0+PSEC-2 (c639d029, DB b561a173...): verified 0 row differences across procedure_legs, procedure_leg_geometries, airspace_volumes, airports, runways, navaids, waypoints, localizers, gbas_paths, magnetic_model, and all 7 R-Trees vs pre-hardening v0.3.0 (dd0e63fa...)."
+    },
+    {
+      "suite_id": "ofn_v030_nationwide_integrity_and_epistemic_audit",
+      "title": "Nationwide AIRAC 2613 Data Integrity, Epistemic Non-Suppression & ADV-01..04 Closure Audit (mode=ro)",
+      "category": "nationwide_empirical_epistemic",
+      "reproducible_command": "python verification/evaluate_nationwide_airac.py --db <airac_2613_v030_sqlite>",
+      "evidence_files": [
+        "nationwide_epistemic_v030.json",
+        "recheck_adv_wave2_v030.json"
+      ],
+      "measured": {
+        "validate_database_passed": true,
+        "validate_database_checks": "42/42",
+        "total_legs": 201518,
+        "status_totals_v022": {
+          "RESOLVED": 156257,
+          "RESOLVED_NOMINAL": 12641,
+          "CONDITIONAL": 32615,
+          "AMBIGUOUS": 2,
+          "MISSING_REQUIRED_DATA": 3
+        },
+        "status_totals_v030": {
+          "RESOLVED": 152666,
+          "RESOLVED_NOMINAL": 16160,
+          "CONDITIONAL": 32686,
+          "AMBIGUOUS": 0,
+          "MISSING_REQUIRED_DATA": 6
+        },
+        "transitions_v022_to_v030": {
+          "RESOLVED->RESOLVED_NOMINAL": 3519,
+          "RESOLVED->CONDITIONAL": 74,
+          "CONDITIONAL->MISSING_REQUIRED_DATA": 3,
+          "AMBIGUOUS->RESOLVED": 2
+        },
+        "unjustified_transitions": 0,
+        "silent_fabrications": 0,
+        "pi_total": 985,
+        "pi_populated": 984,
+        "pi_bent_faf_legs_verified": 24,
+        "pi_bent_faf_max_abs_diff_deg": 0.4,
+        "pi_cross_transition_gt10deg_count": 0,
+        "pi_cross_transition_max_diff_deg": 5.4,
+        "pi_genuine_faa_nonstandard_barb_gt10deg": [
+          {
+            "leg_uid": "2613:KGXY:IAP:VOR-A:A:GLL:10",
+            "abs_diff_deg": 12.3,
+            "cross_transition_lookahead": false,
+            "note": "Genuine FAA-published 57.3 deg barb (331.8M R -> same-transition A:GLL:20 CF GLL 209.1M), identical in v0.2.2 and v0.3.0."
+          }
+        ],
+        "skycake_ng_3u3_20v_pi_spot_check": {
+          "3U3": {
+            "violations": 0,
+            "param_diff_deg": 0.0,
+            "rendered_barb_err_deg": 0.0008,
+            "rendered_inbound_err_deg": 0.0743
+          },
+          "20V": {
+            "violations": 0,
+            "param_diff_deg": 0.0,
+            "rendered_barb_err_deg": 0.01,
+            "rendered_inbound_err_deg": 0.0609
+          }
+        },
+        "navaids_total": 2463,
+        "exact_coord_freq_ndb_dups": 0,
+        "airways_total": 19297,
+        "airways_dup": 0,
+        "airways_unknn": 0,
+        "non_rf_center_fix": 0,
+        "msa_center_fix": 8821,
+        "vpa_zero_placeholders": 0,
+        "rtrees_exact": "7/7",
+        "continuity_pairs_checked": 106287,
+        "continuity_max_jump_m": 0.0,
+        "geojson_bbox_mismatches": 0,
+        "airac_2613_v030_pre_psec2_sha256": "dd0e63fa998ab3cc30c659bae946eb9c0cd2b99320748e54b6608d4467096d3b",
+        "airac_2613_v030_psec2_sha256": "b561a173f66cf56275281f2296ffb61035702915a7b70e5eaaaede60e11798fa"
+      },
+      "outcome": {
+        "status": "PASSED",
+        "nationwide_gates": "18/18",
+        "adv_recheck_gates": "14/14"
+      },
+      "psec2_preservation_note": "100% preserved on combined v0.3.0+PSEC-2 (c639d029, DB b561a173...): verified 0 row differences across procedure_legs, procedure_leg_geometries, airspace_volumes, airports, runways, navaids, waypoints, localizers, gbas_paths, magnetic_model, and all 7 R-Trees vs pre-hardening v0.3.0 (dd0e63fa...)."
+    },
+    {
+      "suite_id": "ofn_v030_psec2_downstream_spotcheck",
+      "title": "Combined v0.3.0+PSEC-2 Downstream Compatibility Spot-Checks (SightLine v4, SkyCake NG, WebGlass)",
+      "category": "downstream_contract",
+      "evidence_files": [
+        "downstream_spotcheck_psec.json",
+        "REPORT_DOWNSTREAM_SYNC.md"
+      ],
+      "measured": {
+        "sightline_slicer_output_mb": 15.8867,
+        "sightline_slicer_validate_checks": "58/58",
+        "sightline_sw_az_full_vs_sliced_bit_exact": "5/5 (KDVT, KFFZ, KPRC, KAVQ, KSDL)",
+        "sightline_cache_v4_isolated_partitions": "4/4 (1.0.0, 2.0.0/0.2.1, 2.0.0/0.2.2, 2.1.0/0.3.0)",
+        "sightline_stale_tile_served": false,
+        "skycake_ng_airports_checked": 15,
+        "skycake_ng_procedures_imported": 308,
+        "skycake_ng_features_checked": 7665,
+        "skycake_ng_resolved_only_leaks": 0,
+        "skycake_ng_violations": 0,
+        "webglass_procedures_imported": 307,
+        "webglass_procflow_passed": "307/307",
+        "webglass_violations": 0
+      },
+      "outcome": {
+        "status": "PASSED"
+      }
+    }
+  ],
+  "adversarial_review_findings_wave2": [
+    {
+      "id": "ADV-01",
+      "severity": "MEDIUM",
+      "status": "CLOSED",
+      "fixed_in_commit": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "location": "src/openflightnav/procedures/builder.py",
+      "summary": "Cross-transition PI lookahead now prefers iap_final_to_fix (non-missed CF terminating at last_fix) before iap_final_after_fix and iap_final_first_course, while leaving CI/VI lookahead untouched.",
+      "verification": "All 24/24 bent-FAF PI legs (incl. 3U3 VOR-A 30.0->0.0 deg, 20V VDM-A 16.8->0.0 deg, KELN, KYKM, KBTM, KLGD, KCAG, KPOU, KDTA, KLWT, KSMX, KPDX, KRDM) match barb+side*45+180 within <=0.4 deg; 0 cross-transition PI legs >10 deg nationwide; SkyCake NG 3U3/20V export verified 0 violations and <=0.01 deg rendered barb error; promoted regression test test_adv01_bent_faf_pi_prefers_inbound_cf_to_fix passes."
+    },
+    {
+      "id": "ADV-02",
+      "severity": "LOW",
+      "status": "CLOSED",
+      "fixed_in_commit": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "location": "src/openflightnav/procedures/builder.py",
+      "summary": "Standalone build_procedure_geometries(..., ref_context=None) now reconstructs < 1 NM DB->DME ctx.paired_dme_station_decl from SQLite navaids table (backward-compatible if nav_scope column absent).",
+      "verification": "Promoted integration test test_adv02_standalone_build_reconstructs_paired_dme_decl verifies bit-exact PASN SPY AF geometry and NAVAID_STATION_DECL (+10.0 deg) parity on standalone rebuild."
+    },
+    {
+      "id": "ADV-03",
+      "severity": "LOW",
+      "status": "CLOSED",
+      "fixed_in_commit": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "location": "src/openflightnav/procedures/solvers.py",
+      "summary": "CI following MISSING_REQUIRED_DATA now propagates prev_state = st_ci.value ('MISSING_REQUIRED_DATA') instead of resetting to 'CONDITIONAL'.",
+      "verification": "Promoted test test_adv03_ci_post_missing_required_data_propagates_state and independent nationwide_epistemic_v030.json synthetic probe confirm ['MISSING_REQUIRED_DATA', 'MISSING_REQUIRED_DATA', 'MISSING_REQUIRED_DATA'] (0 live MRD->CI occurrences in AIRAC 2613)."
+    },
+    {
+      "id": "ADV-04",
+      "severity": "LOW",
+      "status": "CLOSED",
+      "fixed_in_commit": "4e55a49415d6035f1ac71de197d8f05a896187f8",
+      "location": "src/openflightnav/procedures/solvers.py",
+      "summary": "Anchored DF downgraded to CONDITIONAL (large_turn, opposite_turn, or unoriented_forced_turn) now clears prev_incoming_az = None so subsequent legs do not inherit an unmodeled straight chord azimuth.",
+      "verification": "Promoted test test_adv04_conditional_anchored_df_clears_incoming_azimuth passes; 0 live anchored conditional DF->DF occurrences in AIRAC 2613."
+    }
+  ],
+  "threats_to_validity_and_limitations": [
+    "Verification is NOT operational certification: passing mathematical, metamorphic, adversarial, MATLAB R2026b, and ArcGIS Pro 3.8 checks establishes software/geodetic properties within stated models only; it does not grant FAA approval, RTCA DO-200B LOA compliance, or IFR obstacle-clearance assurance.",
+    "Esri Official AIS.gdb Schema Unavailable (is_official_ais_schema=false): Official Esri ArcGIS Aviation Charting Product Files are not installed locally; ArcGIS Pro 3.8 verification relies on native arcpy WGS84 GEODESIC geometry and local offline tests (0 Esri credits), while full multi-leg terminator differentials rely on MATLAB R2026b and analytical solvers.",
+    "PAPB I11/L11 Genuine FAA Source Skew Preserved Honestly: Distant rec_navaid MIB (2,451 NM) is skipped and logged via DISTANT_REC_NAVAID_DECL_SKIPPED, falling back to PAPB CIFP_AIRPORT_MAGVAR (+7.0 deg). Because PAPB airport mag_var (+7.0 deg) equals MIB (+7.0 deg) while SPY->EQQUP was surveyed on SPY (+10.0 deg), PAPB I11/L11 SPY:20 retains its +39.06 deg skew and is honestly downgraded to RESOLVED_NOMINAL with CF_COURSE_MISALIGNED.",
+    "KGXY VOR-A Genuine FAA Non-Standard PI Barb Preserved Honestly: 2613:KGXY:IAP:VOR-A:A:GLL:10 is the sole PI leg nationwide > 10 deg from barb+side*45+180 (12.3 deg) because FAA publishes a non-standard 57.3 deg barb (331.8M R) immediately preceding same-transition A:GLL:20 CF GLL (209.1M) \u2014 identical in v0.2.2 and v0.3.0; 0 cross-transition PI legs exceed 10 deg.",
+    "GBAS/GLS PT Record Live Coverage: AIRAC 2613 contains 0 FAA PT records (KEWR GLS omitted by FAA in 2613), so PT ingestion and gbas_paths are verified via synthetic ARINC 424-18 \u00a74.1.29 integration tests until FAA republishes PT records.",
+    "Geomagnetic, Fly-By, Slant-Range & Holding Boundaries: IGRF-14 omits crustal anomalies/deviation; TF/CF centerlines are unfilleted; DME legs solve ellipsoidal ground range (adjusted for dme_bias_nm); RESOLVED_NOMINAL holds use 1.0 NM turn radius and zero wind.",
+    "Platform & Geographic Scope: Executed on Windows 10/11 (Python 3.11.9, SQLite 3.45.1, MATLAB R2026b, ArcGIS Pro 3.8.4371) on FAA U.S. NAS/Pacific AIRAC 2601 & 2613 data; Linux/macOS IEEE-754 parity is expected but not directly run here."
+  ],
+  "sealed_status": "SEALED",
+  "security_remediation_psec2": [
+    {
+      "id": "AVN-06",
+      "status": "CLOSED_AND_VERIFIED",
+      "source_commit": "a43969cd0ff55cd94bf85f8739b073368a560769",
+      "integrated_commit": "c639d02991dcb14b8519564db3524155d050965c",
+      "location": "src/openflightnav/compiler/downloader.py",
+      "summary": "HTTPS-only + faa.gov/*.faa.gov allowlist on initial URLs & _FaaStrictRedirectHandler, 64 KiB chunked streaming with 512 MiB cap, fail-closed cache SHA-256 manifest verification, strict basename containment, atomic manifest writes.",
+      "verification": "Passed 10/10 in tests/test_security_psec2_remediation.py."
+    },
+    {
+      "id": "AVN-07",
+      "status": "CLOSED_AND_VERIFIED",
+      "source_commit": "6f741d6655dd0a4edaae2e7142120426a37ceadc",
+      "integrated_commit": "c639d02991dcb14b8519564db3524155d050965c",
+      "location": "src/openflightnav/compiler/effective_dates.py, pipeline.py, validation.py, database.py, cli.py",
+      "summary": "Fail-closed embedded FAA effective-date cross-validation (NASR EFF_DATE, CIFP HDR01/HDR02, Class Airspace DBF/XML, DOF CURRENCY DATE incl. real FAA MM/DD/YY format `01/01/27`) and independent rolling daily DOF currency stamping (dof_currency_date, dof_source_cadence=DAILY_ROLLING, FAA_DOF_YYYYMMDD / ROLLING_DAILY).",
+      "verification": "Passed on authentic FAA AIRAC 2613 raw archives under default require_effective_date=True (verified_dates={'cifp': '2026-12-24', 'nasr_csv': '2026-12-24'}, dof_currency_date='2027-01-01'); combined validate_database() 58/58 passed; security tests 10/10 passed."
+    },
+    {
+      "id": "AVN-08",
+      "status": "CLOSED_AND_VERIFIED",
+      "source_commit": "d52063ccfacc558007eb4be38380ffa1d0192f88",
+      "integrated_commit": "c639d02991dcb14b8519564db3524155d050965c",
+      "location": "src/openflightnav/compiler/airspace.py",
+      "summary": "Strict fail-closed ValueError bounds validation across both _read_dbf_records (eliminating record_len==0 infinite-loop DoS and OOB unpacks) and _iter_shp_polygons (header, content_words>=2, part/point bounds, monotonic parts[], finite coordinates).",
+      "verification": "Passed on real 150 MB FAA Class Airspace Shapefile (2613_airspace_shp.zip) with 0 row diffs vs stage_v0.3.0; aligned fail-closed assertions in test_adversarial_parsing_and_geometry.py & test_security_psec2_remediation.py."
+    },
+    {
+      "id": "AVN-09",
+      "status": "CLOSED_AND_VERIFIED",
+      "source_commit": "c42d5fdad025257f4d1813bdef3228b41a906dcd",
+      "integrated_commit": "c639d02991dcb14b8519564db3524155d050965c",
+      "location": ".github/workflows/airac-update.yml, .github/workflows/ci.yml",
+      "summary": "Eliminated shell interpolation of inputs, validated ^[0-9]{4}$ via env:, split build-and-validate (contents: read) from publish-release (contents/id-token/attestations: write), SHA-pinned all GitHub Actions with persist-credentials: false, added SHA-256 verification and actions/attest-build-provenance.",
+      "verification": "Passed workflow AST/YAML security assertions in test_security_psec2_remediation.py."
+    }
+  ],
+  "publication_hygiene": {
+    "sanitized_for_public_repository": true,
+    "derived_from_sealed_catalog_sha256": "3e86ccbf8cff0d326868484936dc40e52c56f3340603d2873b485bb358cbff1e",
+    "removed_local_machine_paths_and_private_workspace_refs": true,
+    "scientific_metrics_and_artifact_hashes_preserved": true
+  }
+}

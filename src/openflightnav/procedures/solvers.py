@@ -1303,7 +1303,11 @@ def solve_transition_legs(
                         assumptions=df_assump,
                     ))
                 prev_end, prev_deterministic, prev_state, prev_pt = fix_pt, True, "DETERMINISTIC", pt
-                prev_origin_kind, prev_was_ci_intercept, prev_incoming_az = "PREV_END", False, az2
+                prev_origin_kind, prev_was_ci_intercept, prev_incoming_az = (
+                    "PREV_END",
+                    False,
+                    None if (large_turn or opposite_turn or unoriented_forced_turn) else az2,
+                )
             prev_vi_zero_wind_pt, prev_pi_excursion_nm = None, None
             continue
 
@@ -1321,19 +1325,24 @@ def solve_transition_legs(
                 prev_end, prev_deterministic, prev_state, prev_pt = None, False, "MISSING_REQUIRED_DATA", pt
                 prev_origin_kind, prev_was_ci_intercept, prev_incoming_az = "NONE", False, None
             elif prev_end is None or not prev_deterministic:
-                if prev_state == "MISSING_REQUIRED_DATA":
+                st_ci = (
+                    GeometryStatus.MISSING_REQUIRED_DATA
+                    if prev_state == "MISSING_REQUIRED_DATA"
+                    else GeometryStatus.CONDITIONAL
+                )
+                if st_ci == GeometryStatus.MISSING_REQUIRED_DATA:
                     results.append(_make(
-                        GeometryStatus.MISSING_REQUIRED_DATA,
+                        st_ci,
                         "CI leg depends on preceding leg with missing required source data",
                         extra_params={"termination_kind": "INTERCEPT", "origin_kind": "PREDECESSOR_MISSING_REQUIRED_DATA"},
                     ))
                 else:
                     results.append(_make(
-                        GeometryStatus.CONDITIONAL,
+                        st_ci,
                         "CI leg follows conditional/unanchored leg; intercept start is aircraft-dependent",
                         extra_params={"termination_kind": "INTERCEPT", "origin_kind": "CONDITIONAL_PREDECESSOR"},
                     ))
-                prev_end, prev_deterministic, prev_state, prev_pt = None, False, "CONDITIONAL", pt
+                prev_end, prev_deterministic, prev_state, prev_pt = None, False, st_ci.value, pt
                 prev_origin_kind, prev_was_ci_intercept, prev_incoming_az = "NONE", False, None
             else:
                 ix_res, ix_note = _compute_intercept(

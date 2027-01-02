@@ -14,7 +14,14 @@ from datetime import datetime
 from typing import Any
 
 from openflightnav.compiler.cifp import CifpReferenceContext
-from openflightnav.geo import METERS_PER_FT, geodesic_direct, geodesic_inverse, wrap_heading_deg
+from openflightnav.geo import (
+    METERS_PER_FT,
+    METERS_PER_NM,
+    geodesic_direct,
+    geodesic_distance_m,
+    geodesic_inverse,
+    wrap_heading_deg,
+)
 from openflightnav.magnetic import IGRFModel
 from openflightnav.procedures.solvers import solve_transition_legs
 
@@ -167,18 +174,50 @@ def build_procedure_geometries(
             if k:
                 nasr_magvar[k] = float(mv)
 
-    # Supplement navaid station declinations, nav_class, dme_bias, localizers & gbas_paths from DB if ref_context was empty
-    if not ctx.navaid_station_decl or not ctx.navaid_nav_class or not ctx.navaid_dme_bias:
-        for nav_kind, reg, ident, ncls, decl, bias in conn.execute(
-            "SELECT nav_kind, icao_region, ident, nav_class, station_decl_deg, dme_bias_nm FROM navaids"
+    # Supplement navaid station declinations, nav_class, dme_bias, paired DB/DME declinations,
+    # localizers & gbas_paths from DB if ref_context was empty (ADV-02 standalone parity)
+    if (
+        not ctx.navaid_station_decl
+        or not ctx.navaid_nav_class
+        or not ctx.navaid_dme_bias
+        or not ctx.paired_dme_station_decl
+    ):
+        nav_cols = {r[1] for r in conn.execute("PRAGMA table_info(navaids)").fetchall()}
+        scope_expr = "nav_scope" if "nav_scope" in nav_cols else "''"
+        dme_capable_by_reg_ident: dict[
+            tuple[str, str], list[tuple[float, float, float | None, str]]
+        ] = defaultdict(list)
+        db_ndbs: list[tuple[str, str, float, float]] = []
+        for nav_kind, reg, ident, ncls, lat, lon, dme_lat, dme_lon, decl, bias, nscope in conn.execute(
+            f"SELECT nav_kind, icao_region, ident, nav_class, lat_deg, lon_deg, "
+            f"dme_lat_deg, dme_lon_deg, station_decl_deg, dme_bias_nm, {scope_expr} FROM navaids"
         ).fetchall():
             sec2 = "D " if nav_kind == "VHF" else "DB"
-            if ncls and (sec2, reg, ident) not in ctx.navaid_nav_class:
-                ctx.navaid_nav_class[(sec2, reg, ident)] = str(ncls)
+            ncls_s = str(ncls or "")
+            if ncls_s and (sec2, reg, ident) not in ctx.navaid_nav_class:
+                ctx.navaid_nav_class[(sec2, reg, ident)] = ncls_s
             if decl is not None and (sec2, reg, ident) not in ctx.navaid_station_decl:
                 ctx.navaid_station_decl[(sec2, reg, ident)] = float(decl)
             if bias is not None and (sec2, reg, ident) not in ctx.navaid_dme_bias:
                 ctx.navaid_dme_bias[(sec2, reg, ident)] = float(bias)
+            if nav_kind == "VHF" and dme_lat is not None and dme_lon is not None:
+                dme_capable_by_reg_ident[(reg, ident)].append(
+                    (float(dme_lat), float(dme_lon), float(decl) if decl is not None else None, ncls_s)
+                )
+            elif nav_kind == "NDB" and nscope != "TERMINAL" and lat is not None and lon is not None:
+                db_ndbs.append((reg, ident, float(lat), float(lon)))
+        if not ctx.paired_dme_station_decl and db_ndbs and dme_capable_by_reg_ident:
+            for reg, ident, nlat, nlon in db_ndbs:
+                cands = dme_capable_by_reg_ident.get((reg, ident), [])
+                best: tuple[float, float | None] | None = None
+                for d_lat, d_lon, d_decl, d_cls in cands:
+                    if "D" not in d_cls and "T" not in d_cls and "I" not in d_cls and "N" not in d_cls:
+                        continue
+                    dist_m = geodesic_distance_m(nlat, nlon, d_lat, d_lon)
+                    if dist_m < METERS_PER_NM and (best is None or dist_m < best[0]):
+                        best = (dist_m, d_decl)
+                if best is not None and best[1] is not None:
+                    ctx.paired_dme_station_decl[("DB", reg, ident)] = best[1]
     if not ctx.localizers:
         for arpt, reg, loc_id, rwy, lla, llo, lbrg, ltrue, decl in conn.execute(
             "SELECT airport_id, icao_region, loc_ident, runway_id, loc_lat_deg, loc_lon_deg, "
@@ -241,6 +280,7 @@ def build_procedure_geometries(
             sid_commons_by_proc[(arpt, pid)].append(glegs)
 
     iap_final_first_course: dict[tuple[str, str], dict[str, Any]] = {}
+    iap_final_to_fix: dict[tuple[str, str, str], dict[str, Any]] = {}
     iap_final_after_fix: dict[tuple[str, str, str], dict[str, Any]] = {}
     for proc_key, final_lists in iap_finals_by_proc.items():
         if len(final_lists) != 1:
@@ -250,6 +290,10 @@ def build_procedure_geometries(
             if lg["path_term"] in _LOOKAHEAD_COURSE_PTS and not lg["is_missed_approach"]:
                 iap_final_first_course[proc_key] = lg
                 break
+        for lg in flegs:
+            cur_fix = lg.get("fix_ident") or ""
+            if cur_fix and lg["path_term"] == "CF" and not lg["is_missed_approach"]:
+                iap_final_to_fix.setdefault((*proc_key, cur_fix), lg)
         for i in range(len(flegs) - 1):
             cur_fix = flegs[i].get("fix_ident") or ""
             nxt = flegs[i + 1]
@@ -295,11 +339,22 @@ def build_procedure_geometries(
         if legs and legs[-1]["path_term"] in ("CI", "VI", "PI"):
             if ptype == "IAP" and rtype == "A":
                 last_fix = legs[-1].get("fix_ident") or ""
-                continuation_leg = (
-                    iap_final_after_fix.get((arpt, pid, last_fix))
-                    if last_fix
-                    else None
-                ) or iap_final_first_course.get((arpt, pid))
+                if legs[-1]["path_term"] == "PI":
+                    # ADV-01: Prefer inbound CF terminating at the PI anchor fix over a bent post-fix leg
+                    continuation_leg = (
+                        (
+                            iap_final_to_fix.get((arpt, pid, last_fix))
+                            or iap_final_after_fix.get((arpt, pid, last_fix))
+                        )
+                        if last_fix
+                        else None
+                    ) or iap_final_first_course.get((arpt, pid))
+                else:
+                    continuation_leg = (
+                        iap_final_after_fix.get((arpt, pid, last_fix))
+                        if last_fix
+                        else None
+                    ) or iap_final_first_course.get((arpt, pid))
             elif ptype == "SID" and rtype in ("1", "4") and legs[-1]["path_term"] in ("CI", "VI"):
                 continuation_leg = sid_common_first_course.get((arpt, pid))
 

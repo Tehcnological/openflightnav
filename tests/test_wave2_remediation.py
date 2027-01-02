@@ -734,3 +734,172 @@ def test_ofn22_validation_catches_rtree_and_geojson_bbox_corruption(tmp_path: Pa
     res_bb = validate_database(db_bb)
     assert res_bb.passed is False
     assert any("GeoJSON-vs-bbox mismatches" in e for e in res_bb.errors)
+
+
+# ---------------------------------------------------------------------------
+# Wave 2 Adversarial Remediation (ADV-01 through ADV-04)
+# ---------------------------------------------------------------------------
+
+
+def test_adv01_bent_faf_pi_prefers_inbound_cf_to_fix(tmp_path: Path) -> None:
+    """ADV-01: PI at a bent-FAF CF prefers inbound CF terminating at last_fix over post-fix bent CF."""
+    from openflightnav.geo import wrap_angle_deg
+
+    # Bent-FAF geometry (3U3 VOR-A CPN / 20V VDM-A RLG pattern):
+    #   Final (route_type='S'): IF IAF1 -> CF FAF1 (180T) -> CF MAP1 (210T, 30 deg bend after FAF1!)
+    #   Transition FAF1: PI at FAF1 with barb 045T, turn_dir='L' -> reverses onto 180T inbound to FAF1.
+    #   Transition IAF1: PI at IAF1 (IF, no CF terminating at IAF1) -> falls back to after_fix CF (180T).
+    #   Transition CI1:  IF FIXC -> CI 240T -> still uses iap_final_after_fix / first_course (CI unchanged).
+    lines = [
+        "SUSAP KTSTK2A        0     025NSN40000000W105000000E000005000         1800018000P    MNAR    BENT FAF TEST                 000012613",
+        "SUSAP KTSTK2CIAF1  K20    C     N40150000W105000000                       E0000     NAR           IAF1                     000022613",
+        "SUSAP KTSTK2CFAF1  K20    C     N40070000W105000000                       E0000     NAR           FAF1                     000032613",
+        "SUSAP KTSTK2CMAP1  K20    C     N40000000W105050000                       E0000     NAR           MAP1                     000042613",
+        "SUSAP KTSTK2CFIXC  K20    C     N40120000W104550000                       E0000     NAR           FIXC                     000052613",
+        # Transition FAF1: PI at mid-route CF fix FAF1 (barb 045T, left 180 deg turn -> 180T inbound!)
+        "SUSAP KTSTK2FVOR-A AFAF1  010FAF1 K2PC0E   L   PI                     045T0100                                               000102613",
+        # Transition IAF1: PI at IF fix IAF1 (no CF to IAF1 -> falls back to after_fix CF FAF1 180T)
+        "SUSAP KTSTK2FVOR-A AIAF1  010IAF1 K2PC0E   L   PI                     045T0100                                               000112613",
+        # Transition CI1: IF FIXC -> CI 240T intercepting final 180T (CI lookahead unchanged)
+        "SUSAP KTSTK2FVOR-A ACI1   010FIXC K2PC0E       IF                                                                            000122613",
+        "SUSAP KTSTK2FVOR-A ACI1   020         0    L   CI                     240T                                                   000132613",
+        # Final approach (route_type='S'): IF IAF1 -> CF FAF1 (180T) -> CF MAP1 (210T)
+        "SUSAP KTSTK2FVOR-A S      010IAF1 K2PC0E  I    IF                                                                            000202613",
+        "SUSAP KTSTK2FVOR-A S      020FAF1 K2PC0E  F    CF                     180T0080                                               000212613",
+        "SUSAP KTSTK2FVOR-A S      030MAP1 K2PC0EY M    CF                     210T0080                                               000222613",
+    ]
+    cifp_zip = tmp_path / "cifp_adv01.zip"
+    with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+
+    db_path = tmp_path / "adv01.sqlite"
+    compile_airac("2613", db_path, cifp_zip=cifp_zip)
+
+    with NavDatabase(db_path) as db:
+        pi_faf = db.get_procedure_geometries("KTST", proc_type="IAP", proc_id="VOR-A", transition_id="FAF1")[0]
+        assert pi_faf.geom_status == GeometryStatus.CONDITIONAL
+        assert pi_faf.geometry_geojson is None
+        p_faf = json.loads(pi_faf.parameters_json)
+        assert p_faf["next_inbound_course_true_deg"] == 180.0
+        assert p_faf["cross_transition_lookahead"] is True
+        expected_in = (p_faf["barb_course_true_deg"] + (-1.0) * 45.0 + 180.0) % 360.0
+        assert abs(wrap_angle_deg(p_faf["next_inbound_course_true_deg"] - expected_in)) <= 0.5
+
+        pi_iaf = db.get_procedure_geometries("KTST", proc_type="IAP", proc_id="VOR-A", transition_id="IAF1")[0]
+        assert json.loads(pi_iaf.parameters_json)["next_inbound_course_true_deg"] == 180.0
+
+        ci_leg = db.get_procedure_geometries("KTST", proc_type="IAP", proc_id="VOR-A", transition_id="CI1")[1]
+        assert ci_leg.geom_status == GeometryStatus.RESOLVED
+        assert ci_leg.geometry_geojson is not None
+
+
+def test_adv02_standalone_build_reconstructs_paired_dme_decl(tmp_path: Path) -> None:
+    """ADV-02: Standalone build_procedure_geometries(ref_context=None) reconstructs DB->DME station decl."""
+    from openflightnav.procedures.builder import build_procedure_geometries
+
+    dme_lat, dme_lon = 57.156803, -170.233053
+    af_start = geodesic_direct(dme_lat, dme_lon, 190.0, 10.0 * METERS_PER_NM)[:2]
+    af_end = geodesic_direct(dme_lat, dme_lon, 250.0, 10.0 * METERS_PER_NM)[:2]
+
+    def _fmt_lat(v: float) -> str:
+        hem = "N" if v >= 0 else "S"
+        av = abs(v)
+        d = int(av)
+        m = int((av - d) * 60)
+        s = int(round(((av - d) * 60 - m) * 6000))
+        return f"{hem}{d:02d}{m:02d}{s:04d}"
+
+    def _fmt_lon(v: float) -> str:
+        hem = "E" if v >= 0 else "W"
+        av = abs(v)
+        d = int(av)
+        m = int((av - d) * 60)
+        s = int(round(((av - d) * 60 - m) * 6000))
+        return f"{hem}{d:03d}{m:02d}{s:04d}"
+
+    spy_dme = list(" " * 132)
+    spy_dme[0:6] = list("SCAND ")
+    spy_dme[13:17] = list("SPY ")
+    spy_dme[19:22] = list("PA0")
+    spy_dme[22:27] = list("10990")
+    spy_dme[27:32] = list(" DUW ")
+    spy_dme[55:64] = list("N57092449")
+    spy_dme[64:74] = list("W170135899")
+    spy_dme[74:79] = list("E0100")
+    spy_dme[79:84] = list("00031")
+    spy_dme[93:107] = list("ST PAUL ISLAND")
+
+    lines = [
+        "SCANP PASNPAA        0     025NSN57100200W170131300E005000063         1800018000P    MNAR    ST PAUL ISLAND                000012613",
+        "".join(spy_dme),
+        "SCANDB       SPY   PA003140H  W N57092520W170135877                       E0100           NARST PAUL ISLAND                000032613",
+        f"SCANP PASNPACSTART PA0    C     {_fmt_lat(af_start[0])}{_fmt_lon(af_start[1])}                       E0050     NAR           START                    000042613",
+        f"SCANP PASNPACENDFX PA0    C     {_fmt_lat(af_end[0])}{_fmt_lon(af_end[1])}                       E0050     NAR           ENDFX                    000052613",
+        "SCANP PASNPAFI36   ASTART 010STARTPAPC0E       IF                                                                            000102613",
+        "SCANP PASNPAFI36   ASTART 020ENDFXPAPC0E   R   AF SPY PA      240001001800    DB                                             000112613",
+    ]
+    cifp_zip = tmp_path / "cifp_adv02.zip"
+    with zipfile.ZipFile(cifp_zip, "w", zipfile.ZIP_DEFLATED) as zf:
+        zf.writestr("FAACIFP18", "".join(_pad132(x) for x in lines))
+    db_path = tmp_path / "adv02.sqlite"
+    compile_airac("2613", db_path, cifp_zip=cifp_zip)
+
+    with NavDatabase(db_path) as db:
+        orig_af = db.get_procedure_geometries("PASN", proc_type="IAP", proc_id="I36")[1]
+
+    conn = sqlite3.connect(str(db_path))
+    conn.execute("DELETE FROM procedure_leg_geometries")
+    conn.commit()
+    build_procedure_geometries(conn, airac_cycle="2613", source_id="TEST_REBUILD", ref_context=None)
+    conn.close()
+
+    with NavDatabase(db_path) as db:
+        rebuilt_af = db.get_procedure_geometries("PASN", proc_type="IAP", proc_id="I36")[1]
+
+    assert rebuilt_af.geom_status == orig_af.geom_status == GeometryStatus.RESOLVED
+    assert rebuilt_af.mag_var_source == orig_af.mag_var_source == MagVarSource.NAVAID_STATION_DECL
+    assert rebuilt_af.mag_var_used_deg == orig_af.mag_var_used_deg == 10.0
+    assert rebuilt_af.true_course_deg == orig_af.true_course_deg
+    assert rebuilt_af.geometry_geojson == orig_af.geometry_geojson
+
+
+def test_adv03_ci_post_missing_required_data_propagates_state() -> None:
+    """ADV-03: CI following MISSING_REQUIRED_DATA propagates MISSING_REQUIRED_DATA to subsequent legs."""
+    res = solve_transition_legs(
+        [
+            _mk_leg(1, 10, "IF", fix_ident="BADFX", fix_lat_deg=None, fix_lon_deg=None),
+            _mk_leg(2, 20, "CI", course_deg=90.0),
+            _mk_leg(3, 30, "TF", fix_ident="NEXTF", fix_lat_deg=35.6, fix_lon_deg=-82.5),
+        ],
+        airac_cycle="2613",
+    )
+    assert res[0].geom_status == GeometryStatus.MISSING_REQUIRED_DATA
+    assert res[1].geom_status == GeometryStatus.MISSING_REQUIRED_DATA
+    assert res[2].geom_status == GeometryStatus.MISSING_REQUIRED_DATA
+    assert res[2].parameters["origin_kind"] == "PREDECESSOR_MISSING_REQUIRED_DATA"
+
+
+def test_adv04_conditional_anchored_df_clears_incoming_azimuth() -> None:
+    """ADV-04: Conditional anchored DF clears prev_incoming_az so next leg does not inherit straight chord."""
+    p0 = (39.0, -112.0)
+    p1 = geodesic_direct(p0[0], p0[1], 90.0, 5.0 * METERS_PER_NM)[:2]
+    # Opposite-direction forced turn (>180 deg) -> downgraded to CONDITIONAL
+    p2 = geodesic_direct(p1[0], p1[1], 310.0, 5.0 * METERS_PER_NM)[:2]
+    # Subsequent DF with explicit turn_dir='L' roughly along the chord from p1->p2 (315T)
+    p3 = geodesic_direct(p2[0], p2[1], 315.0, 5.0 * METERS_PER_NM)[:2]
+    res = solve_transition_legs(
+        [
+            _mk_leg(1, 10, "IF", fix_lat_deg=p0[0], fix_lon_deg=p0[1]),
+            _mk_leg(2, 20, "TF", fix_lat_deg=p1[0], fix_lon_deg=p1[1]),
+            _mk_leg(3, 30, "DF", fix_lat_deg=p2[0], fix_lon_deg=p2[1], turn_dir="R"),
+            _mk_leg(4, 40, "DF", fix_lat_deg=p3[0], fix_lon_deg=p3[1], turn_dir="L"),
+        ],
+        airac_cycle="2613",
+    )
+    assert res[2].geom_status == GeometryStatus.CONDITIONAL
+    assert res[2].geometry_geojson is None
+    # Because prev_incoming_az was reset to None, res[3] has NO inherited incoming_course_true_deg
+    # and is classified CONDITIONAL as an unoriented explicit turn!
+    assert "incoming_course_true_deg" not in res[3].parameters
+    assert res[3].geom_status == GeometryStatus.CONDITIONAL
+    assert res[3].geometry_geojson is None

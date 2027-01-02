@@ -25,6 +25,7 @@ Critical v2 corrections over v0.1.0:
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import zipfile
 from collections import defaultdict
@@ -32,7 +33,13 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 
-from openflightnav.geo import destination_point, geodesic_arc_points, geodesic_inverse
+from openflightnav.geo import (
+    METERS_PER_NM,
+    geodesic_arc_points,
+    geodesic_distance_m,
+    geodesic_interpolate,
+    geodesic_inverse,
+)
 from openflightnav.types import DataQuality
 
 
@@ -46,32 +53,40 @@ class CifpReferenceContext:
     localizers: dict[tuple[str, str], dict[str, Any]] = field(default_factory=dict)
 
 
+def _is_ascii_digits(s: str) -> bool:
+    return bool(s) and s.isascii() and s.isdigit()
+
+
 def parse_arinc_lat(s: str) -> float | None:
     s = s.strip()
-    if len(s) < 9 or s[0] not in ("N", "S"):
+    if len(s) < 9 or s[0] not in ("N", "S") or not _is_ascii_digits(s[1:9]):
         return None
-    try:
-        deg = int(s[1:3])
-        mn = int(s[3:5])
-        sec = int(s[5:7]) + int(s[7:9]) / 100.0
-        val = deg + mn / 60.0 + sec / 3600.0
-        return -val if s[0] == "S" else val
-    except ValueError:
+    deg = int(s[1:3])
+    mn = int(s[3:5])
+    sec_whole = int(s[5:7])
+    sec_frac = int(s[7:9])
+    if mn >= 60 or sec_whole >= 60:
         return None
+    val = deg + mn / 60.0 + (sec_whole + sec_frac / 100.0) / 3600.0
+    if val > 90.0:
+        return None
+    return -val if s[0] == "S" else val
 
 
 def parse_arinc_lon(s: str) -> float | None:
     s = s.strip()
-    if len(s) < 10 or s[0] not in ("E", "W"):
+    if len(s) < 10 or s[0] not in ("E", "W") or not _is_ascii_digits(s[1:10]):
         return None
-    try:
-        deg = int(s[1:4])
-        mn = int(s[4:6])
-        sec = int(s[6:8]) + int(s[8:10]) / 100.0
-        val = deg + mn / 60.0 + sec / 3600.0
-        return -val if s[0] == "W" else val
-    except ValueError:
+    deg = int(s[1:4])
+    mn = int(s[4:6])
+    sec_whole = int(s[6:8])
+    sec_frac = int(s[8:10])
+    if mn >= 60 or sec_whole >= 60:
         return None
+    val = deg + mn / 60.0 + (sec_whole + sec_frac / 100.0) / 3600.0
+    if val > 180.0:
+        return None
+    return -val if s[0] == "W" else val
 
 
 def parse_arinc_lat_hr(s: str) -> float | None:
@@ -79,16 +94,18 @@ def parse_arinc_lat_hr(s: str) -> float | None:
     t = s.strip()
     if len(t) == 9:
         return parse_arinc_lat(t)
-    if len(t) < 11 or t[0] not in ("N", "S"):
+    if len(t) < 11 or t[0] not in ("N", "S") or not _is_ascii_digits(t[1:11]):
         return None
-    try:
-        deg = int(t[1:3])
-        mn = int(t[3:5])
-        sec = int(t[5:7]) + int(t[7:11]) / 10000.0
-        val = deg + mn / 60.0 + sec / 3600.0
-        return -val if t[0] == "S" else val
-    except ValueError:
+    deg = int(t[1:3])
+    mn = int(t[3:5])
+    sec_whole = int(t[5:7])
+    sec_frac = int(t[7:11])
+    if mn >= 60 or sec_whole >= 60:
         return None
+    val = deg + mn / 60.0 + (sec_whole + sec_frac / 10000.0) / 3600.0
+    if val > 90.0:
+        return None
+    return -val if t[0] == "S" else val
 
 
 def parse_arinc_lon_hr(s: str) -> float | None:
@@ -96,16 +113,18 @@ def parse_arinc_lon_hr(s: str) -> float | None:
     t = s.strip()
     if len(t) == 10:
         return parse_arinc_lon(t)
-    if len(t) < 12 or t[0] not in ("E", "W"):
+    if len(t) < 12 or t[0] not in ("E", "W") or not _is_ascii_digits(t[1:12]):
         return None
-    try:
-        deg = int(t[1:4])
-        mn = int(t[4:6])
-        sec = int(t[6:8]) + int(t[8:12]) / 10000.0
-        val = deg + mn / 60.0 + sec / 3600.0
-        return -val if t[0] == "W" else val
-    except ValueError:
+    deg = int(t[1:4])
+    mn = int(t[4:6])
+    sec_whole = int(t[6:8])
+    sec_frac = int(t[8:12])
+    if mn >= 60 or sec_whole >= 60:
         return None
+    val = deg + mn / 60.0 + (sec_whole + sec_frac / 10000.0) / 3600.0
+    if val > 180.0:
+        return None
+    return -val if t[0] == "W" else val
 
 
 def parse_arinc_alt(raw: str) -> tuple[float | None, str]:
@@ -137,11 +156,12 @@ def parse_arinc_mag_var(raw: str) -> float | None:
         return None
     if s[0] == "T":
         return 0.0
-    try:
-        val = int(s[1:5]) / 10.0
-        return -val if s[0] == "W" else val
-    except ValueError:
+    if not _is_ascii_digits(s[1:5]):
         return None
+    val = int(s[1:5]) / 10.0
+    if val > 180.0:
+        return None
+    return -val if s[0] == "W" else val
 
 
 def parse_arinc_course(raw: str) -> tuple[float | None, bool]:
@@ -149,10 +169,12 @@ def parse_arinc_course(raw: str) -> tuple[float | None, bool]:
     s = raw.strip().upper()
     if not s:
         return None, False
-    if s.endswith("T") and s[:-1].isdigit():
-        return float(int(s[:-1])), True
-    if s.isdigit():
-        return int(s) / 10.0, False
+    if s.endswith("T") and _is_ascii_digits(s[:-1]):
+        val = float(int(s[:-1]))
+        return (val, True) if 0.0 <= val <= 360.0 else (None, False)
+    if _is_ascii_digits(s):
+        val = int(s) / 10.0
+        return (val, False) if 0.0 <= val <= 360.0 else (None, False)
     return None, False
 
 
@@ -179,14 +201,20 @@ def parse_arinc_dist_or_time(raw: str) -> tuple[float | None, float | None]:
 
 
 def parse_arinc_vpa(raw: str) -> float | None:
-    """Parse 4-char ARINC 424 Vertical Path Angle (hundredths of deg, e.g. '-300' -> -3.0, ' 000' -> 0.0)."""
+    """Parse 4-char ARINC 424 Vertical Path Angle (hundredths of deg, e.g. '-300' -> -3.0).
+
+    Blank/zero placeholders (' 000', '0000') indicate no published VPA and return None.
+    """
     s = raw.strip()
     if not s:
         return None
     try:
-        return int(s) / 100.0
+        val = int(s)
     except ValueError:
         return None
+    if val == 0:
+        return None
+    return val / 100.0
 
 
 def _parse_proc_alt(raw: str) -> tuple[int | None, str]:
@@ -223,35 +251,50 @@ def _parse_fix_role(wp_desc: str) -> str:
     return ""
 
 
-def _circle_ring(lat: float, lon: float, radius_nm: float, steps: int = 36) -> list[list[float]]:
-    dist_m = max(100.0, radius_nm * 1852.0)
-    pts = []
-    for k in range(steps):
-        brg = (360.0 * k) / steps
-        plat, plon = destination_point(lat, lon, brg, dist_m)
-        pts.append([round(plon, 6), round(plat, 6)])
-    pts.append(pts[0])
-    return pts
+def _circle_ring(lat: float, lon: float, radius_nm: float) -> list[list[float]]:
+    if not (math.isfinite(lat) and math.isfinite(lon) and math.isfinite(radius_nm) and radius_nm > 0.0):
+        raise ValueError(f"Circle airspace requires finite coordinates and positive radius_nm, got {radius_nm!r}")
+    dist_m = radius_nm * METERS_PER_NM
+    arc_pts, _ = geodesic_arc_points(
+        lat, lon, dist_m, 0.0, 0.0, "R",
+        max_step_deg=5.0, max_sagitta_m=10.0, full_circle_on_zero=True,
+    )
+    ring = [[round(plon, 6), round(plat, 6)] for plat, plon in arc_pts]
+    if ring and ring[0] != ring[-1]:
+        ring.append(ring[0])
+    return ring
 
 
 def _airspace_ring(segs: list[dict[str, Any]]) -> tuple[list[list[float]], str]:
     """Closed `[lon, lat]` ring of one airspace's boundary segments, or `([], why)`.
 
     Each segment runs from its own point to the next segment's; the last returns to the first.
-    `L`/`R` arcs follow the published center instead of the chord between their ends.
+    `L`/`R` arcs follow the published center on the WGS84 ellipsoid, and long straight `G`/`H`
+    edges are WGS84-geodesic interpolated to `<= 10 m` chord sagitta.
     """
+    if not segs:
+        return [], "empty boundary segment list"
     first = segs[0]
     if len(segs) == 1 and first["bvia"].startswith("C"):
-        if first["arc_lat"] is None or first["arc_lon"] is None or not first["arc_dist_nm"]:
-            return [], "circle without a center or radius"
+        if (
+            first["arc_lat"] is None
+            or first["arc_lon"] is None
+            or first["arc_dist_nm"] is None
+            or not (math.isfinite(first["arc_dist_nm"]) and first["arc_dist_nm"] > 0.0)
+        ):
+            return [], "circle without a center or positive radius"
         return _circle_ring(first["arc_lat"], first["arc_lon"], first["arc_dist_nm"]), ""
+    if len(segs) < 3 and not any(s["bvia"][:1] in ("L", "R") for s in segs):
+        return [], "fewer than three boundary points"
     ring: list[list[float]] = []
     for i, s in enumerate(segs):
         if s["lat"] is None or s["lon"] is None:
             return [], f"segment {s['seq']} without a start point"
+        nxt = segs[(i + 1) % len(segs)]
         pts = [(s["lat"], s["lon"])]
         if s["bvia"][:1] in ("L", "R"):
-            nxt = segs[(i + 1) % len(segs)]
+            if s.get("arc_dist_nm") is not None and s["arc_dist_nm"] <= 0.0:
+                return [], f"arc segment {s['seq']} has non-positive radius"
             if s["arc_lat"] is None or s["arc_lon"] is None or nxt["lat"] is None or nxt["lon"] is None:
                 return [], f"arc segment {s['seq']} without a center or end point"
             ctr = (s["arc_lat"], s["arc_lon"])
@@ -262,8 +305,17 @@ def _airspace_ring(segs: list[dict[str, Any]]) -> tuple[list[list[float]], str]:
             arc, _ = geodesic_arc_points(
                 *ctr, r0, az0, az1, s["bvia"][0],
                 max_step_deg=5.0, max_sagitta_m=10.0, start_point=pts[0], end_radius_m=r1,
+                full_circle_on_zero=(len(segs) == 1),
             )
             pts = arc[:-1]
+        elif nxt["lat"] is not None and nxt["lon"] is not None:
+            edge_dist_m = geodesic_distance_m(s["lat"], s["lon"], nxt["lat"], nxt["lon"])
+            if edge_dist_m > 20_000.0:
+                interp = geodesic_interpolate(
+                    s["lat"], s["lon"], nxt["lat"], nxt["lon"],
+                    max_seg_m=50_000.0, max_sagitta_m=10.0,
+                )
+                pts = interp[:-1]
         ring += [[round(lon, 6), round(lat, 6)] for lat, lon in pts]
     if ring[0] != ring[-1]:
         ring.append(ring[0])
@@ -308,16 +360,27 @@ def ingest_cifp_zip(
 
     # Airspace segment accumulator keyed by volume identity
     asp_groups: dict[tuple, list[dict]] = defaultdict(list)
+    anomalies: list[tuple] = []
 
     with zipfile.ZipFile(cifp_zip_path) as zf:
         cifp_names = [n for n in zf.namelist() if "FAACIFP" in n.upper()]
         if not cifp_names:
             raise ValueError(f"No FAACIFP18 file found in {cifp_zip_path}")
         with zf.open(cifp_names[0]) as f:
-            for raw_line in f:
+            for line_no, raw_line in enumerate(f, 1):
                 if not raw_line.startswith(b"S") or len(raw_line) < 95:
                     continue
-                line = raw_line.decode("ascii", errors="ignore").rstrip("\r\n")
+                line = raw_line.decode("ascii", errors="replace").rstrip("\r\n")
+                if "\ufffd" in line:
+                    anomalies.append((
+                        "WARNING",
+                        "NON_ASCII_CIFP_BYTES",
+                        f"line:{line_no}",
+                        source_id,
+                        "",
+                        f"Non-ASCII byte(s) replaced on CIFP line {line_no} to preserve 132-byte fixed-width columns.",
+                        None,
+                    ))
                 if len(line) < 132:
                     line = line.ljust(132)
                 area = line[1:4].strip()
@@ -735,7 +798,7 @@ def ingest_cifp_zip(
                     arc_lat = parse_arinc_lat(line[51:60])
                     arc_lon = parse_arinc_lon(line[60:70])
                     arc_dist_raw = _parse_int(line[70:74])
-                    arc_dist_nm = arc_dist_raw / 10.0 if arc_dist_raw else None
+                    arc_dist_nm = (arc_dist_raw / 10.0) if (arc_dist_raw is not None and arc_dist_raw > 0) else None
                     low_ft, low_ref = parse_arinc_alt(line[81:86])
                     up_ft, up_ref = parse_arinc_alt(line[87:92])
                     name = line[93:123].strip()
@@ -803,7 +866,6 @@ def ingest_cifp_zip(
         grouped_legs[gkey].append(rec)
 
     proc_rows: list[tuple] = []
-    anomalies: list[tuple] = []
 
     for gkey in sorted(grouped_legs.keys()):
         legs = sorted(grouped_legs[gkey], key=lambda r: (r["seq"], r["cifp_rec_no"] or 0))

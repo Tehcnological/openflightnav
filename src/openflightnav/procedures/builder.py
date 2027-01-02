@@ -19,6 +19,17 @@ from openflightnav.magnetic import IGRFModel
 from openflightnav.procedures.solvers import solve_transition_legs
 
 
+def _normalize_rwy_transition(trans: str) -> str:
+    """Normalize single-digit SID runway transitions ('RW7' -> 'RW07', 'RW7L' -> 'RW07L')."""
+    s = trans.strip().upper()
+    if not s.startswith("RW"):
+        return s
+    rest = s[2:]
+    if len(rest) >= 1 and rest[0].isdigit() and (len(rest) == 1 or not rest[1].isdigit()):
+        return f"RW0{rest}"
+    return s
+
+
 def _reciprocal_rwy_end(rwy_end: str) -> str | None:
     """Compute reciprocal runway identifier: '07L' -> '25R', '36' -> '18', '17C' -> '35C'."""
     s = rwy_end.strip().upper()
@@ -92,7 +103,7 @@ def _build_der_lookup(
                 nasr_ends[(aid, end_id)] = (lat, lon, hdg, length_ft)
 
     for (aid, end_id), (lat, lon, hdg, length_ft) in nasr_ends.items():
-        rw_key = (aid, f"RW{end_id}")
+        rw_key = (aid, _normalize_rwy_transition(f"RW{end_id}"))
         if rw_key in der_by_rwy:
             continue
         recip = _reciprocal_rwy_end(end_id)
@@ -181,14 +192,15 @@ def build_procedure_geometries(
         arpt, ptype, pid, rtype, trans = gkey
         legs = groups[gkey]
 
-        # Seed runway DER anchor for SID runway transitions (RWxx)
+        # Seed runway DER anchor for SID runway transitions (RWxx, normalizing e.g. RW7 -> RW07)
         init_anchor: tuple[float, float] | None = None
         init_kind = "NONE"
         if ptype == "SID" and trans.startswith("RW"):
-            if (arpt, trans) in der_lookup:
-                init_anchor = der_lookup[(arpt, trans)]
+            norm_trans = _normalize_rwy_transition(trans)
+            if (arpt, norm_trans) in der_lookup:
+                init_anchor = der_lookup[(arpt, norm_trans)]
                 init_kind = "RUNWAY_DER"
-            elif trans.endswith("B") and len(trans) >= 4:
+            elif norm_trans.endswith("B") and len(norm_trans) >= 4:
                 # 'RW07B' (Both 07L and 07R) -> check if single runway exists; do NOT guess between L/R!
                 init_anchor = None
                 init_kind = "AMBIGUOUS_PARALLEL_RUNWAY_B"

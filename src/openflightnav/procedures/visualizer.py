@@ -23,6 +23,7 @@ from openflightnav.geo import (
     geodesic_direct,
     geodesic_interpolate,
     geodesic_inverse,
+    geodesic_ray_intersection,
     split_antimeridian_linestring,
     wrap_heading_deg,
 )
@@ -66,6 +67,15 @@ def _wind_corrected_track_deg(heading_true_deg: float, tas_kt: float, wind_dir_d
     return wrap_heading_deg(math.degrees(math.atan2(ve, vn)))
 
 
+def _first_not_none(a: Any, b: Any) -> Any:
+    """Return `a` if it is not None (preserving valid 0.0 values), else `b`."""
+    return a if a is not None else b
+
+
+def _is_finite_num(v: Any) -> bool:
+    return v is not None and isinstance(v, (int, float)) and math.isfinite(float(v))
+
+
 def approximate_conditional_leg_display(
     leg_geom: ProcedureLegGeometry,
     profile: DisplayProfile | None = None,
@@ -88,8 +98,8 @@ def approximate_conditional_leg_display(
     # 1. Climb-to-altitude legs: CA, VA, FA
     if pt in ("CA", "VA", "FA"):
         ola, olo = params.get("origin_lat_deg"), params.get("origin_lon_deg")
-        crs = params.get("ray_course_true_deg") or leg_geom.true_course_deg
-        if ola is None or olo is None or crs is None:
+        crs = _first_not_none(params.get("ray_course_true_deg"), leg_geom.true_course_deg)
+        if not (_is_finite_num(ola) and _is_finite_num(olo) and _is_finite_num(crs)):
             return DisplayApproximation(
                 leg_uid=leg_geom.leg_uid,
                 path_term=pt,
@@ -130,8 +140,8 @@ def approximate_conditional_leg_display(
     # 2. Manual termination rays: FM, VM
     if pt in ("FM", "VM"):
         ola, olo = params.get("origin_lat_deg"), params.get("origin_lon_deg")
-        crs = params.get("ray_course_true_deg") or leg_geom.true_course_deg
-        if ola is None or olo is None or crs is None:
+        crs = _first_not_none(params.get("ray_course_true_deg"), leg_geom.true_course_deg)
+        if not (_is_finite_num(ola) and _is_finite_num(olo) and _is_finite_num(crs)):
             return DisplayApproximation(
                 leg_uid=leg_geom.leg_uid,
                 path_term=pt,
@@ -176,8 +186,8 @@ def approximate_conditional_leg_display(
                     "zero_wind_dist_m": ref.get("dist_m"),
                 },
             )
-        crs = params.get("ray_course_true_deg") or leg_geom.true_course_deg
-        if ola is not None and olo is not None and crs is not None:
+        crs = _first_not_none(params.get("ray_course_true_deg"), leg_geom.true_course_deg)
+        if _is_finite_num(ola) and _is_finite_num(olo) and _is_finite_num(crs):
             ela, elo, _ = geodesic_direct(ola, olo, crs, prof.vectors_stub_nm * METERS_PER_NM)
             pts = geodesic_interpolate(ola, olo, ela, elo, max_sagitta_m=5.0)
             return DisplayApproximation(
@@ -191,13 +201,34 @@ def approximate_conditional_leg_display(
     # 4. Time-coded holds (HM/HF) & altitude holds (HA)
     if pt in ("HM", "HF", "HA"):
         fla, flo = params.get("hold_fix_lat_deg"), params.get("hold_fix_lon_deg")
-        inbound = params.get("inbound_course_true_deg") or leg_geom.true_course_deg
+        inbound = _first_not_none(params.get("inbound_course_true_deg"), leg_geom.true_course_deg)
         td = params.get("turn_dir")
-        if fla is not None and flo is not None and inbound is not None and td in ("L", "R"):
-            if params.get("leg_dist_nm"):
-                leg_nm = float(params["leg_dist_nm"])
+        if _is_finite_num(fla) and _is_finite_num(flo) and _is_finite_num(inbound) and td in ("L", "R"):
+            raw_dist = params.get("leg_dist_nm")
+            raw_time = params.get("leg_time_min")
+            if raw_dist is not None:
+                if not (_is_finite_num(raw_dist) and float(raw_dist) > 0.0):
+                    return DisplayApproximation(
+                        leg_uid=leg_geom.leg_uid,
+                        path_term=pt,
+                        approximation_kind="UNRENDERABLE_CONDITIONAL",
+                        geometry_geojson=None,
+                        assumptions={"reason": "Non-positive hold leg_dist_nm", "leg_dist_nm": raw_dist},
+                    )
+                leg_nm = float(raw_dist)
             else:
-                mins = float(params.get("leg_time_min") or 1.0)
+                if raw_time is not None:
+                    if not (_is_finite_num(raw_time) and float(raw_time) > 0.0):
+                        return DisplayApproximation(
+                            leg_uid=leg_geom.leg_uid,
+                            path_term=pt,
+                            approximation_kind="UNRENDERABLE_CONDITIONAL",
+                            geometry_geojson=None,
+                            assumptions={"reason": "Non-positive hold leg_time_min", "leg_time_min": raw_time},
+                        )
+                    mins = float(raw_time)
+                else:
+                    mins = 1.0
                 leg_nm = (prof.tas_kt / 60.0) * mins
             r_nm = _turn_radius_nm(prof.tas_kt, prof.standard_rate_deg_s)
             pts, _ = _build_racetrack_wgs84(
@@ -221,13 +252,19 @@ def approximate_conditional_leg_display(
     # 5. Procedure Turn 45/180 (PI)
     if pt == "PI":
         ala, alo = params.get("anchor_lat_deg"), params.get("anchor_lon_deg")
-        barb = params.get("barb_course_true_deg") or leg_geom.true_course_deg
+        barb = _first_not_none(params.get("barb_course_true_deg"), leg_geom.true_course_deg)
         td = params.get("turn_dir")
-        if ala is not None and alo is not None and barb is not None and td in ("L", "R"):
+        if _is_finite_num(ala) and _is_finite_num(alo) and _is_finite_num(barb) and td in ("L", "R"):
             side = 1.0 if td == "R" else -1.0
-            # Outbound track is opposite of inbound (or barb - side*45)
+            # In ARINC 424 PI, barb diverges 45 deg from outbound toward -side so the 180 deg turn
+            # in direction `td` (`side`) reverses back toward the inbound course:
+            #   barb = outbound - side * 45  =>  outbound = barb + side * 45
             next_in = params.get("next_inbound_course_true_deg")
-            outbound = wrap_heading_deg(next_in + 180.0) if next_in is not None else wrap_heading_deg(barb - side * 45.0)
+            outbound = (
+                wrap_heading_deg(next_in + 180.0)
+                if _is_finite_num(next_in)
+                else wrap_heading_deg(barb + side * 45.0)
+            )
             p1_la, p1_lo, _ = geodesic_direct(ala, alo, outbound, prof.pi_outbound_nm * METERS_PER_NM)
             p2_la, p2_lo, _ = geodesic_direct(p1_la, p1_lo, barb, prof.pi_barb_nm * METERS_PER_NM)
             r_m = _turn_radius_nm(prof.tas_kt, prof.standard_rate_deg_s) * METERS_PER_NM
@@ -237,12 +274,29 @@ def approximate_conditional_leg_display(
             az_e = wrap_heading_deg(az_s + 180.0)
             turn_pts, _ = geodesic_arc_points(c_la, c_lo, r_m, az_s, az_e, td, max_step_deg=5.0, start_point=(p2_la, p2_lo))
             p3_la, p3_lo = turn_pts[-1]
-            # Rejoin back toward anchor
+            # Intercept rollout ray (barb + 180 deg) onto inbound course line (extending from anchor along outbound),
+            # falling back cleanly to direct rejoin if high TAS overshoots the inbound centerline.
+            rollout = wrap_heading_deg(barb + 180.0)
+            max_ix_m = max(prof.pi_outbound_nm + prof.pi_barb_nm, 10.0) * 2.0 * METERS_PER_NM
+            ix = geodesic_ray_intersection(
+                p3_la, p3_lo, rollout,
+                ala, alo, outbound,
+                max_dist_m=max_ix_m,
+                allow_backward_ray2=False,
+            )
+            if ix is not None:
+                ix_la, ix_lo = ix[0], ix[1]
+                rejoin_pts = (
+                    geodesic_interpolate(p3_la, p3_lo, ix_la, ix_lo, max_sagitta_m=5.0)[1:]
+                    + geodesic_interpolate(ix_la, ix_lo, ala, alo, max_sagitta_m=5.0)[1:]
+                )
+            else:
+                rejoin_pts = geodesic_interpolate(p3_la, p3_lo, ala, alo, max_sagitta_m=5.0)[1:]
             pts = (
                 geodesic_interpolate(ala, alo, p1_la, p1_lo, max_sagitta_m=5.0)
                 + geodesic_interpolate(p1_la, p1_lo, p2_la, p2_lo, max_sagitta_m=5.0)[1:]
                 + turn_pts[1:]
-                + geodesic_interpolate(p3_la, p3_lo, ala, alo, max_sagitta_m=5.0)[1:]
+                + rejoin_pts
             )
             return DisplayApproximation(
                 leg_uid=leg_geom.leg_uid,
@@ -255,6 +309,8 @@ def approximate_conditional_leg_display(
                     "tas_kt": prof.tas_kt,
                     "turn_dir": td,
                     "barb_course_true_deg": barb,
+                    "outbound_course_true_deg": round(outbound, 4),
+                    "rollout_intercepted": ix is not None,
                     "excursion_limit_nm": params.get("excursion_dist_nm"),
                 },
             )

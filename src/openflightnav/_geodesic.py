@@ -353,10 +353,17 @@ def geodesic_direct_wgs84(
     Returns:
         (lat2_deg, lon2_deg, az2_deg) with lon2 in (-180, 180] and az2 in [0, 360).
     """
-    lat1 = max(-90.0, min(90.0, float(lat1_deg)))
+    lat1_f = float(lat1_deg)
     lon1 = float(lon1_deg)
-    az1 = _ang_normalize(float(az1_deg))
+    az1_f = float(az1_deg)
     s12 = float(dist_m)
+    if not (math.isfinite(lat1_f) and math.isfinite(lon1) and math.isfinite(az1_f) and math.isfinite(s12)):
+        raise ValueError(
+            f"geodesic_direct_wgs84 requires finite inputs, got lat1={lat1_deg!r}, lon1={lon1_deg!r}, "
+            f"az1={az1_deg!r}, dist_m={dist_m!r}"
+        )
+    lat1 = max(-90.0, min(90.0, lat1_f))
+    az1 = _ang_normalize(az1_f)
 
     if s12 == 0.0:
         return lat1, _ang_normalize(lon1), az1 % 360.0
@@ -569,9 +576,18 @@ def geodesic_inverse_wgs84(
         (dist_m, az1_deg, az2_deg) where az1_deg is initial forward azimuth [0, 360)
         and az2_deg is final forward azimuth [0, 360).
     """
-    lat1 = max(-90.0, min(90.0, float(lat1_deg)))
-    lat2 = max(-90.0, min(90.0, float(lat2_deg)))
-    lon12 = _ang_diff(float(lon1_deg), float(lon2_deg))
+    lat1_f = float(lat1_deg)
+    lon1_f = float(lon1_deg)
+    lat2_f = float(lat2_deg)
+    lon2_f = float(lon2_deg)
+    if not (math.isfinite(lat1_f) and math.isfinite(lon1_f) and math.isfinite(lat2_f) and math.isfinite(lon2_f)):
+        raise ValueError(
+            f"geodesic_inverse_wgs84 requires finite inputs, got ({lat1_deg!r}, {lon1_deg!r}) -> "
+            f"({lat2_deg!r}, {lon2_deg!r})"
+        )
+    lat1 = max(-90.0, min(90.0, lat1_f))
+    lat2 = max(-90.0, min(90.0, lat2_f))
+    lon12 = _ang_diff(lon1_f, lon2_f)
 
     lonsign = 1 if lon12 >= 0.0 else -1
     lon12 = lonsign * lon12

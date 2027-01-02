@@ -10,6 +10,7 @@ from __future__ import annotations
 import csv
 import io
 import json
+import math
 import sqlite3
 import zipfile
 from collections import defaultdict
@@ -26,7 +27,8 @@ def _sfloat(val: str | None) -> float | None:
     if not s:
         return None
     try:
-        return float(s)
+        v = float(s)
+        return v if math.isfinite(v) else None
     except ValueError:
         return None
 
@@ -38,7 +40,8 @@ def _sint(val: str | None) -> int | None:
     if not s:
         return None
     try:
-        return int(float(s))
+        v = float(s)
+        return int(v) if math.isfinite(v) else None
     except ValueError:
         return None
 
@@ -102,7 +105,13 @@ def ingest_nasr_zip(
                 if lat is None or lon is None:
                     anomalies.append((
                         "WARNING", "MISSING_COORDINATE", ident, source_id, "",
-                        "APT_BASE missing LAT_DECIMAL/LONG_DECIMAL; record skipped.", None,
+                        "APT_BASE missing or non-finite LAT_DECIMAL/LONG_DECIMAL; record skipped.", None,
+                    ))
+                    continue
+                if not (-90.0 <= lat <= 90.0 and -180.0 <= lon <= 180.0):
+                    anomalies.append((
+                        "WARNING", "INVALID_COORDINATE", ident, source_id, "",
+                        f"APT_BASE out-of-range coordinate ({lat}, {lon}); record skipped.", None,
                     ))
                     continue
 
@@ -201,8 +210,16 @@ def ingest_nasr_zip(
                     rwy_end_id = (r.get("RWY_END_ID") or "").strip()
                     lat = _sfloat(r.get("LAT_DECIMAL"))
                     lon = _sfloat(r.get("LONG_DECIMAL"))
+                    if (lat is not None and not (-90.0 <= lat <= 90.0)) or (lon is not None and not (-180.0 <= lon <= 180.0)):
+                        anomalies.append((
+                            "WARNING", "INVALID_COORDINATE", f"{arpt_id}:{rwy_end_id}", source_id, "",
+                            f"APT_RWY_END out-of-range threshold coordinate ({lat}, {lon}); set to NULL.", None,
+                        ))
+                        lat, lon = None, None
                     dlat = _sfloat(r.get("LAT_DISPLACED_THR_DECIMAL") or r.get("DISPLACED_THR_LAT_DECIMAL"))
                     dlon = _sfloat(r.get("LONG_DISPLACED_THR_DECIMAL") or r.get("DISPLACED_THR_LONG_DECIMAL"))
+                    if (dlat is not None and not (-90.0 <= dlat <= 90.0)) or (dlon is not None and not (-180.0 <= dlon <= 180.0)):
+                        dlat, dlon = None, None
                     disp_ft = _sint(r.get("DISPLACED_THR_LEN"))
                     elev = _sfloat(r.get("RWY_END_ELEV"))
                     true_hdg = _sfloat(r.get("TRUE_ALIGNMENT"))

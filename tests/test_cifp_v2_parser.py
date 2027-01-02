@@ -45,7 +45,8 @@ def test_arinc_field_parsers() -> None:
     assert parse_arinc_dist_or_time("0075") == (7.5, None)
     assert parse_arinc_dist_or_time("T010") == (None, 1.0)
     assert parse_arinc_vpa("-300") == -3.0
-    assert parse_arinc_vpa(" 000") == 0.0
+    assert parse_arinc_vpa(" 000") is None
+    assert parse_arinc_vpa("0000") is None
     assert parse_arinc_vpa("    ") is None
 
 

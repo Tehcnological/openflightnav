@@ -58,14 +58,23 @@ def _iter_shp_polygons(shp_bytes: bytes) -> list[tuple[tuple[float, float, float
         rec_end = pos + content_words * 2
         if rec_end > n:
             break
+        if content_words < 2:
+            pos = rec_end
+            continue
         shape_type = struct.unpack_from("<I", shp_bytes, pos)[0]
         if shape_type == 0:
             out.append(((0.0, 0.0, 0.0, 0.0), []))
         elif shape_type in (5, 15, 25):  # Polygon, PolygonZ, PolygonM
+            if pos + 44 > rec_end:
+                pos = rec_end
+                continue
             xmin, ymin, xmax, ymax = struct.unpack_from("<4d", shp_bytes, pos + 4)
             num_parts, num_points = struct.unpack_from("<II", shp_bytes, pos + 36)
-            parts = list(struct.unpack_from(f"<{num_parts}I", shp_bytes, pos + 44))
             pts_off = pos + 44 + 4 * num_parts
+            if pts_off + num_points * 16 > rec_end:
+                pos = rec_end
+                continue
+            parts = list(struct.unpack_from(f"<{num_parts}I", shp_bytes, pos + 44))
             pts = [
                 struct.unpack_from("<2d", shp_bytes, pts_off + idx * 16)
                 for idx in range(num_points)
@@ -74,6 +83,8 @@ def _iter_shp_polygons(shp_bytes: bytes) -> list[tuple[tuple[float, float, float
             for pi in range(num_parts):
                 start = parts[pi]
                 end = parts[pi + 1] if pi + 1 < num_parts else num_points
+                if start > end or end > num_points:
+                    continue
                 ring = [[round(pts[k][0], 6), round(pts[k][1], 6)] for k in range(start, end)]
                 if len(ring) >= 3:
                     if ring[0] != ring[-1]:

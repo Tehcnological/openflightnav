@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import math
 import sqlite3
 import zipfile
 from pathlib import Path
@@ -17,8 +18,18 @@ def parse_dof_dms(s: str) -> float | None:
     parts = s[:-1].split()
     if len(parts) != 3:
         return None
+    if not (parts[0].isascii() and parts[0].isdigit() and parts[1].isascii() and parts[1].isdigit()):
+        return None
     try:
-        val = int(parts[0]) + int(parts[1]) / 60.0 + float(parts[2]) / 3600.0
+        deg = int(parts[0])
+        mn = int(parts[1])
+        sec = float(parts[2])
+        if not math.isfinite(sec) or mn >= 60 or sec < 0.0 or sec >= 60.0:
+            return None
+        val = deg + mn / 60.0 + sec / 3600.0
+        limit = 90.0 if hemi in ("N", "S") else 180.0
+        if val > limit:
+            return None
         return -val if hemi in ("S", "W") else val
     except ValueError:
         return None

@@ -24,10 +24,12 @@ from openflightnav.geo import (
     METERS_PER_NM,
     geodesic_arc_points,
     geodesic_direct,
+    geodesic_distance_m,
     geodesic_interpolate,
     geodesic_inverse,
     geodesic_ray_circle_intersection,
     geodesic_ray_intersection,
+    geojson_bbox,
     geometry_bbox,
     split_antimeridian_linestring,
     wrap_angle_deg,
@@ -91,24 +93,42 @@ class SolvedLeg:
     anomalies: list[tuple[str, str, str, str, float | None]] = field(default_factory=list)
 
 
+def _finite_float(val: Any) -> float | None:
+    if val is None:
+        return None
+    try:
+        fv = float(val)
+    except (TypeError, ValueError):
+        return None
+    return fv if math.isfinite(fv) else None
+
+
+def _valid_point(lat: Any, lon: Any) -> tuple[float, float] | None:
+    """Return finite WGS84 `(lat, lon)` tuple within valid bounds, else None."""
+    la = _finite_float(lat)
+    lo = _finite_float(lon)
+    if la is None or lo is None:
+        return None
+    if not (-90.0 <= la <= 90.0 and -180.0 <= lo <= 180.0):
+        return None
+    return (la, lo)
+
+
 def _dme_center(leg: dict[str, Any]) -> tuple[tuple[float, float] | None, str]:
     """Return DME antenna coordinate (preferring split DME coords when present)."""
-    dlat, dlon = leg.get("rec_navaid_dme_lat_deg"), leg.get("rec_navaid_dme_lon_deg")
-    nlat, nlon = leg.get("rec_navaid_lat_deg"), leg.get("rec_navaid_lon_deg")
-    if dlat is not None and dlon is not None:
-        if nlat is not None and nlon is not None and (abs(dlat - nlat) > 1e-6 or abs(dlon - nlon) > 1e-6):
-            return (dlat, dlon), "DME_SPLIT"
-        return (dlat, dlon), "DME_COLLOCATED"
-    if nlat is not None and nlon is not None:
-        return (nlat, nlon), "NAVAID_PRIMARY"
+    dpt = _valid_point(leg.get("rec_navaid_dme_lat_deg"), leg.get("rec_navaid_dme_lon_deg"))
+    npt = _valid_point(leg.get("rec_navaid_lat_deg"), leg.get("rec_navaid_lon_deg"))
+    if dpt is not None:
+        if npt is not None and (abs(dpt[0] - npt[0]) > 1e-6 or abs(dpt[1] - npt[1]) > 1e-6):
+            return dpt, "DME_SPLIT"
+        return dpt, "DME_COLLOCATED"
+    if npt is not None:
+        return npt, "NAVAID_PRIMARY"
     return None, "NONE"
 
 
 def _vor_center(leg: dict[str, Any]) -> tuple[float, float] | None:
-    nlat, nlon = leg.get("rec_navaid_lat_deg"), leg.get("rec_navaid_lon_deg")
-    if nlat is not None and nlon is not None:
-        return (nlat, nlon)
-    return None
+    return _valid_point(leg.get("rec_navaid_lat_deg"), leg.get("rec_navaid_lon_deg"))
 
 
 def _base_params(leg: dict[str, Any]) -> dict[str, Any]:
@@ -116,22 +136,22 @@ def _base_params(leg: dict[str, Any]) -> dict[str, Any]:
     p: dict[str, Any] = {}
     if leg.get("fix_ident"):
         p["fix_ident"] = leg["fix_ident"]
-    if leg.get("course_deg") is not None:
-        p["course_raw_deg"] = leg["course_deg"]
+    if (crs := _finite_float(leg.get("course_deg"))) is not None:
+        p["course_raw_deg"] = crs
         p["course_is_true"] = bool(leg.get("course_is_true"))
     if leg.get("turn_dir"):
         p["turn_dir"] = leg["turn_dir"]
         p["turn_dir_valid"] = bool(leg.get("turn_dir_valid"))
-    if leg.get("route_dist_nm") is not None:
-        p["route_dist_nm"] = leg["route_dist_nm"]
-    if leg.get("hold_time_min") is not None:
-        p["hold_time_min"] = leg["hold_time_min"]
-    if leg.get("arc_radius_nm") is not None:
-        p["published_arc_radius_nm"] = leg["arc_radius_nm"]
-    if leg.get("theta_deg") is not None:
-        p["theta_deg"] = leg["theta_deg"]
-    if leg.get("rho_nm") is not None:
-        p["rho_nm"] = leg["rho_nm"]
+    if (rdist := _finite_float(leg.get("route_dist_nm"))) is not None:
+        p["route_dist_nm"] = rdist
+    if (htime := _finite_float(leg.get("hold_time_min"))) is not None:
+        p["hold_time_min"] = htime
+    if (arad := _finite_float(leg.get("arc_radius_nm"))) is not None:
+        p["published_arc_radius_nm"] = arad
+    if (theta := _finite_float(leg.get("theta_deg"))) is not None:
+        p["theta_deg"] = theta
+    if (rho := _finite_float(leg.get("rho_nm"))) is not None:
+        p["rho_nm"] = rho
     if leg.get("rec_navaid"):
         p["rec_navaid"] = leg["rec_navaid"]
         p["rec_navaid_sec"] = leg.get("rec_navaid_sec", "")
@@ -149,10 +169,10 @@ def _base_params(leg: dict[str, Any]) -> dict[str, Any]:
             "speed_kt": leg["speed_kt"],
             "desc": leg.get("speed_desc", ""),
         }
-    if leg.get("vpa_deg") is not None:
-        p["vpa_deg"] = leg["vpa_deg"]
-    if leg.get("rnp_nm") is not None:
-        p["rnp_nm"] = leg["rnp_nm"]
+    if (vpa := _finite_float(leg.get("vpa_deg"))) is not None:
+        p["vpa_deg"] = vpa
+    if (rnp := _finite_float(leg.get("rnp_nm"))) is not None:
+        p["rnp_nm"] = rnp
     if leg.get("los_flags"):
         p["los_flags"] = leg["los_flags"]
     return p
@@ -236,21 +256,37 @@ def _compute_intercept(
     # Case A: Intercepting an AF DME arc circle
     if npt == "AF":
         dme_pt, _ = _dme_center(next_leg)
-        rho = next_leg.get("rho_nm")
-        if dme_pt is None or not rho or rho <= 0.0:
+        rho = _finite_float(next_leg.get("rho_nm"))
+        if dme_pt is None or rho is None or rho <= 0.0:
             return None, "Next AF leg missing DME antenna or rho radius"
         roots = geodesic_ray_circle_intersection(
             origin[0], origin[1], course_true_deg, dme_pt[0], dme_pt[1], rho * METERS_PER_NM
         )
         if not roots:
             return None, "Intercept ray does not intersect next AF DME arc"
+        n_td = (next_leg.get("turn_dir") or "").strip().upper()
+        n_end = _valid_point(next_leg.get("fix_lat_deg"), next_leg.get("fix_lon_deg"))
+        if n_td in ("L", "R") and n_end is not None and next_course_true is not None:
+            _, az_end, _ = geodesic_inverse(dme_pt[0], dme_pt[1], n_end[0], n_end[1])
+            az_start = wrap_heading_deg(next_course_true)
+            total_sweep = (az_end - az_start) % 360.0 if n_td == "R" else (az_start - az_end) % 360.0
+            if total_sweep == 0.0:
+                total_sweep = 360.0
+            tol_deg = 2.0
+            for la, lo, s1 in roots:
+                _, az_root, _ = geodesic_inverse(dme_pt[0], dme_pt[1], la, lo)
+                r_sweep = (az_root - az_start) % 360.0 if n_td == "R" else (az_start - az_root) % 360.0
+                if r_sweep <= total_sweep + tol_deg or (360.0 - r_sweep) <= tol_deg:
+                    return (la, lo, s1), "AF_DME_ARC_INTERCEPT"
+            return None, "Intercept ray does not intersect next AF DME arc within published arc span"
         la, lo, s1 = roots[0]
         return (la, lo, s1), "AF_DME_ARC_INTERCEPT"
 
     # Case B: Intercepting a course-defined leg (CF, FC, FA, FM, etc.)
-    nfix_lat, nfix_lon = next_leg.get("fix_lat_deg"), next_leg.get("fix_lon_deg")
-    if nfix_lat is None or nfix_lon is None or next_course_true is None:
+    nfix_pt = _valid_point(next_leg.get("fix_lat_deg"), next_leg.get("fix_lon_deg"))
+    if nfix_pt is None or next_course_true is None:
         return None, f"Next {npt} leg missing anchor fix or course"
+    nfix_lat, nfix_lon = nfix_pt
 
     if npt == "CF":
         # CF inbound course arrives at nfix along next_course_true, so the inbound line
@@ -266,12 +302,12 @@ def _compute_intercept(
             return None, "No forward intercept onto next CF inbound course prior to fix"
         return (ix[0], ix[1], ix[2]), "CF_INBOUND_COURSE_INTERCEPT"
 
-    # Outbound course from nfix (FC/FA/FM)
+    # Outbound course from nfix (FC/FA/FM): intersection MUST lie forward of nfix (s2 >= 0)
     ix = geodesic_ray_intersection(
         origin[0], origin[1], course_true_deg,
         nfix_lat, nfix_lon, next_course_true,
         max_dist_m=300_000.0,
-        allow_backward_ray2=True,
+        allow_backward_ray2=False,
     )
     if ix is None:
         return None, f"No forward intercept onto next {npt} course"
@@ -311,14 +347,17 @@ def _build_solved_leg(
     min_la = max_la = min_lo = max_lo = None
     if status in (GeometryStatus.RESOLVED, GeometryStatus.RESOLVED_NOMINAL):
         if point_geom is not None:
-            gj = {"type": "Point", "coordinates": [round(point_geom[1], 7), round(point_geom[0], 7)]}
-            geom_str = json.dumps(gj, separators=(",", ":"))
-            min_la = max_la = point_geom[0]
-            min_lo = max_lo = point_geom[1]
+            gj = {"type": "Point", "coordinates": [round(wrap_angle_deg(point_geom[1]), 7), round(point_geom[0], 7)]}
+            geom_str = json.dumps(gj, separators=(",", ":"), allow_nan=False)
+            bbox = geojson_bbox(gj)
+            if bbox is not None:
+                min_la, max_la, min_lo, max_lo = bbox
         elif pts:
             gj = split_antimeridian_linestring(pts)
-            geom_str = json.dumps(gj, separators=(",", ":"))
-            min_la, max_la, min_lo, max_lo = geometry_bbox(pts)
+            geom_str = json.dumps(gj, separators=(",", ":"), allow_nan=False)
+            bbox = geojson_bbox(gj)
+            if bbox is not None:
+                min_la, max_la, min_lo, max_lo = bbox
     else:
         anchor_pts = [p for p in (start_pt, end_pt) if p is not None]
         if anchor_pts:
@@ -378,15 +417,22 @@ def solve_transition_legs(
 ) -> list[SolvedLeg]:
     """Solve all legs in one ordered `(airport, proc_type, proc_id, route_type, transition_id)`."""
     results: list[SolvedLeg] = []
+    safe_initial_anchor = (
+        _valid_point(initial_anchor[0], initial_anchor[1]) if initial_anchor is not None else None
+    )
 
     def _course_for(leg: dict[str, Any]) -> tuple[float | None, float | None, MagVarSource]:
-        ref_lat = leg.get("fix_lat_deg") or leg.get("rec_navaid_lat_deg") or (initial_anchor[0] if initial_anchor else None)
-        ref_lon = leg.get("fix_lon_deg") or leg.get("rec_navaid_lon_deg") or (initial_anchor[1] if initial_anchor else None)
-        if ref_lat is None and pa_airports and leg["airport_id"] in pa_airports:
-            ref_lat = pa_airports[leg["airport_id"]].get("lat_deg")
-            ref_lon = pa_airports[leg["airport_id"]].get("lon_deg")
+        ref_pt = (
+            _valid_point(leg.get("fix_lat_deg"), leg.get("fix_lon_deg"))
+            or _valid_point(leg.get("rec_navaid_lat_deg"), leg.get("rec_navaid_lon_deg"))
+            or safe_initial_anchor
+        )
+        if ref_pt is None and pa_airports and leg["airport_id"] in pa_airports:
+            arpt_info = pa_airports[leg["airport_id"]]
+            ref_pt = _valid_point(arpt_info.get("lat_deg"), arpt_info.get("lon_deg"))
+        ref_lat, ref_lon = (ref_pt[0], ref_pt[1]) if ref_pt is not None else (None, None)
         return resolve_course_true(
-            leg.get("course_deg"),
+            _finite_float(leg.get("course_deg")),
             bool(leg.get("course_is_true")),
             rec_navaid=leg.get("rec_navaid", ""),
             rec_navaid_region=leg.get("rec_navaid_region", ""),
@@ -421,11 +467,34 @@ def solve_transition_legs(
             return pa_airports[arpt]["mag_var_deg"]
         if nasr_airport_magvar and arpt in nasr_airport_magvar:
             return nasr_airport_magvar[arpt]
+        if igrf_model is not None:
+            ref_pt = (
+                _vor_center(leg)
+                or _valid_point(leg.get("fix_lat_deg"), leg.get("fix_lon_deg"))
+                or safe_initial_anchor
+            )
+            if ref_pt is None and pa_airports and arpt in pa_airports:
+                arpt_info = pa_airports[arpt]
+                ref_pt = _valid_point(arpt_info.get("lat_deg"), arpt_info.get("lon_deg"))
+            if ref_pt is not None:
+                if airac_epoch_utc is not None:
+                    y = airac_epoch_utc.year
+                    doy = airac_epoch_utc.timetuple().tm_yday
+                    epoch = y + (doy - 1.0) / 365.25
+                else:
+                    epoch = 2026.0
+                ckey = f"{round(ref_pt[0], 2):.2f},{round(ref_pt[1], 2):.2f},{round(epoch, 3):.3f}"
+                if igrf_cache is not None and ckey in igrf_cache:
+                    return igrf_cache[ckey]
+                decl = round(igrf_model.evaluate(ref_pt[0], ref_pt[1], when=epoch).declination_deg, 3)
+                if igrf_cache is not None:
+                    igrf_cache[ckey] = decl
+                return decl
         return None
 
-    prev_end: tuple[float, float] | None = initial_anchor
-    prev_deterministic: bool = initial_anchor is not None
-    prev_origin_kind: str = initial_anchor_kind
+    prev_end: tuple[float, float] | None = safe_initial_anchor
+    prev_deterministic: bool = safe_initial_anchor is not None
+    prev_origin_kind: str = initial_anchor_kind if safe_initial_anchor is not None else "NONE"
     prev_was_ci_intercept: bool = False
 
     # Pre-resolve true courses for lookahead (CI / VI / PI)
@@ -443,8 +512,7 @@ def solve_transition_legs(
 
         true_crs, mv_used, mv_src = courses_resolved[idx]
         params = _base_params(leg)
-        fix_lat, fix_lon = leg.get("fix_lat_deg"), leg.get("fix_lon_deg")
-        fix_pt: tuple[float, float] | None = (fix_lat, fix_lon) if (fix_lat is not None and fix_lon is not None) else None
+        fix_pt = _valid_point(leg.get("fix_lat_deg"), leg.get("fix_lon_deg"))
 
         def _make(
             status: GeometryStatus,
@@ -546,7 +614,7 @@ def solve_transition_legs(
         # 3. FC — Track from Fix for Distance
         # ------------------------------------------------------------------
         if pt == "FC":
-            dist_nm = leg.get("route_dist_nm")
+            dist_nm = _finite_float(leg.get("route_dist_nm"))
             if fix_pt is None or true_crs is None or not dist_nm or dist_nm <= 0.0:
                 results.append(_make(
                     GeometryStatus.MISSING_REQUIRED_DATA,
@@ -582,7 +650,7 @@ def solve_transition_legs(
                     (fix_pt, True, "PREV_END", False) if fix_pt is not None else (None, False, "NONE", False)
                 )
             else:
-                dist_nm = leg.get("route_dist_nm")
+                dist_nm = _finite_float(leg.get("route_dist_nm"))
                 start_pt: tuple[float, float] | None = None
                 start_source = ""
                 if prev_end is not None and prev_deterministic:
@@ -639,9 +707,9 @@ def solve_transition_legs(
         # 5. RF — Constant Radius Arc to Fix
         # ------------------------------------------------------------------
         if pt == "RF":
-            clat, clon = leg.get("center_fix_lat_deg"), leg.get("center_fix_lon_deg")
+            ctr_pt = _valid_point(leg.get("center_fix_lat_deg"), leg.get("center_fix_lon_deg"))
             td = leg.get("turn_dir", "").strip().upper()
-            if fix_pt is None or clat is None or clon is None or td not in ("L", "R"):
+            if fix_pt is None or ctr_pt is None or td not in ("L", "R"):
                 results.append(_make(
                     GeometryStatus.MISSING_REQUIRED_DATA,
                     "RF leg missing fix, arc center fix, or turn direction",
@@ -654,15 +722,17 @@ def solve_transition_legs(
                 results.append(_make(
                     GeometryStatus.CONDITIONAL,
                     "RF leg missing deterministic preceding start anchor",
-                    end_pt=fix_pt, arc_center=(clat, clon),
+                    end_pt=fix_pt, arc_center=ctr_pt,
                 ))
                 prev_end, prev_deterministic, prev_origin_kind, prev_was_ci_intercept = fix_pt, True, "PREV_END", False
             else:
+                clat, clon = ctr_pt
                 r_start, az_start, _ = geodesic_inverse(clat, clon, prev_end[0], prev_end[1])
                 r_end, az_end, _ = geodesic_inverse(clat, clon, fix_pt[0], fix_pt[1])
                 r_diff = abs(r_start - r_end)
                 r_mean = 0.5 * (r_start + r_end)
-                pub_r_m = leg["arc_radius_nm"] * METERS_PER_NM if leg.get("arc_radius_nm") else None
+                arc_rad_nm = _finite_float(leg.get("arc_radius_nm"))
+                pub_r_m = arc_rad_nm * METERS_PER_NM if (arc_rad_nm is not None and arc_rad_nm > 0.0) else None
                 anoms_rf: list[tuple[str, str, str, str, float | None]] = []
                 if r_start < 10.0 or r_end < 10.0 or r_diff > 500.0:
                     anoms_rf.append((
@@ -689,6 +759,7 @@ def solve_transition_legs(
                         clat, clon, r_start, az_start, az_end, td,
                         max_step_deg=2.0, max_sagitta_m=MAX_SAGITTA_M,
                         start_point=prev_end, end_point=fix_pt, end_radius_m=r_end,
+                        full_circle_on_zero=True,
                     )
                     arc_len = r_mean * math.radians(abs(sweep_deg))
                     extra_rf: dict[str, Any] = {
@@ -715,7 +786,7 @@ def solve_transition_legs(
         # ------------------------------------------------------------------
         if pt == "AF":
             dme_pt, dme_kind = _dme_center(leg)
-            rho_nm = leg.get("rho_nm")
+            rho_nm = _finite_float(leg.get("rho_nm"))
             td = leg.get("turn_dir", "").strip().upper()
             if fix_pt is None or dme_pt is None or not rho_nm or rho_nm <= 0.0 or td not in ("L", "R"):
                 results.append(_make(
@@ -854,7 +925,7 @@ def solve_transition_legs(
         # ------------------------------------------------------------------
         if pt in ("CD", "FD"):
             dme_pt, dme_kind = _dme_center(leg)
-            dist_nm = leg.get("route_dist_nm")
+            dist_nm = _finite_float(leg.get("route_dist_nm"))
             start_pt = fix_pt if pt == "FD" else (prev_end if prev_deterministic else None)
             if dme_pt is None or true_crs is None or not dist_nm or dist_nm <= 0.0 or (pt == "FD" and fix_pt is None):
                 results.append(_make(
@@ -887,7 +958,16 @@ def solve_transition_legs(
                     ))
                     prev_end, prev_deterministic, prev_origin_kind, prev_was_ci_intercept = None, False, "NONE", False
                 else:
-                    la, lo, s_m = valid_roots[0]
+                    if len(valid_roots) == 2 and valid_roots[0][2] < 100.0:
+                        la, lo, s_m = valid_roots[1]
+                    else:
+                        la, lo, s_m = valid_roots[0]
+                    step_la, step_lo, _ = geodesic_direct(start_pt[0], start_pt[1], true_crs, s_m + 1.0)
+                    crossing_sense = (
+                        "OUTBOUND_EXIT"
+                        if geodesic_distance_m(step_la, step_lo, dme_pt[0], dme_pt[1]) >= r_m
+                        else "INBOUND_ENTRY"
+                    )
                     end_pt = (la, lo)
                     pts = geodesic_interpolate(start_pt[0], start_pt[1], end_pt[0], end_pt[1], max_sagitta_m=MAX_SAGITTA_M)
                     results.append(_make(
@@ -899,6 +979,7 @@ def solve_transition_legs(
                             "dme_lat_deg": dme_pt[0], "dme_lon_deg": dme_pt[1],
                             "dme_dist_nm": dist_nm,
                             "root_count": len(valid_roots),
+                            "crossing_sense": crossing_sense,
                         },
                     ))
                     prev_end, prev_deterministic, prev_origin_kind, prev_was_ci_intercept = end_pt, True, "PREV_END", False
@@ -909,7 +990,7 @@ def solve_transition_legs(
         # ------------------------------------------------------------------
         if pt == "CR":
             vor_pt = _vor_center(leg)
-            theta = leg.get("theta_deg")
+            theta = _finite_float(leg.get("theta_deg"))
             nav_decl = _nav_decl_for(leg)
             if vor_pt is None or true_crs is None or theta is None or nav_decl is None:
                 results.append(_make(
@@ -971,8 +1052,8 @@ def solve_transition_legs(
                     (fix_pt, True, "PREV_END", False) if fix_pt is not None else (None, False, "NONE", False)
                 )
             else:
-                dist_nm = leg.get("route_dist_nm")
-                hold_min = leg.get("hold_time_min")
+                dist_nm = _finite_float(leg.get("route_dist_nm"))
+                hold_min = _finite_float(leg.get("hold_time_min"))
                 hold_params = {
                     "pattern_kind": "HOLDING_PATTERN",
                     "termination_kind": {"HM": "MANUAL", "HF": "SINGLE_CIRCUIT_FIX", "HA": "ALTITUDE"}[pt],
@@ -1040,7 +1121,7 @@ def solve_transition_legs(
                         "anchor_lon_deg": fix_pt[1],
                         "barb_course_true_deg": round(true_crs, 4),
                         "turn_dir": td,
-                        "excursion_dist_nm": leg.get("route_dist_nm") or 10.0,
+                        "excursion_dist_nm": _finite_float(leg.get("route_dist_nm")) or 10.0,
                         "next_inbound_course_true_deg": round(next_crs, 4) if next_crs is not None else None,
                     },
                 ))
@@ -1111,7 +1192,7 @@ def solve_transition_legs(
                     }
             elif origin is not None and pt == "VD":
                 dme_pt, dme_kind = _dme_center(leg)
-                dist_nm = leg.get("route_dist_nm")
+                dist_nm = _finite_float(leg.get("route_dist_nm"))
                 if dme_pt is not None and dist_nm and dist_nm > 0.0:
                     cond_extra["dme_lat_deg"] = dme_pt[0]
                     cond_extra["dme_lon_deg"] = dme_pt[1]
@@ -1127,7 +1208,7 @@ def solve_transition_legs(
                         }
             elif origin is not None and pt == "VR":
                 vor_pt = _vor_center(leg)
-                theta = leg.get("theta_deg")
+                theta = _finite_float(leg.get("theta_deg"))
                 nav_decl = _nav_decl_for(leg)
                 if vor_pt is not None and theta is not None and nav_decl is not None:
                     rad_true = wrap_heading_deg(theta + nav_decl)

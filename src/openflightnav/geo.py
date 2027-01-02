@@ -303,11 +303,12 @@ def geodesic_interpolate(
     if dist_m <= 1e-6:
         return [(lat1_deg, wrap_angle_deg(lon1_deg))]
 
-    # Lateral sagitta of a straight chord on the ellipsoid is <= L^2 / (8 * R)
-    # In lon/lat plate-carree rendering, meridian convergence adds ~L^2 * tan(|lat|) / (8 * R)
+    # Lateral sagitta of a straight chord on the ellipsoid is <= L^2 / (8 * R).
+    # In lon/lat Plate Carree rendering, oblique azimuths experience an additional
+    # sqrt(4/3) * tan(|lat|) metric convergence factor relative to true geodesic curvature.
     max_lat = max(abs(lat1_deg), abs(lat2_deg))
     tan_lat = math.tan(math.radians(min(max_lat, 85.0)))
-    curv_scale = math.hypot(1.0, tan_lat)
+    curv_scale = math.hypot(1.0, math.sqrt(4.0 / 3.0) * tan_lat)
     sag_seg_m = math.sqrt(8.0 * WGS84_B * max(max_sagitta_m, 0.05) / max(curv_scale, 1.0))
     step_m = min(max_seg_m, sag_seg_m)
     n_steps = max(1, int(math.ceil(dist_m / max(step_m, 100.0))))
@@ -334,6 +335,7 @@ def geodesic_arc_points(
     start_point: tuple[float, float] | None = None,
     end_point: tuple[float, float] | None = None,
     end_radius_m: float | None = None,
+    full_circle_on_zero: bool = False,
 ) -> tuple[list[tuple[float, float]], float]:
     """Sample a true WGS84 constant-geodesic-radius arc around (center_lat, center_lon).
 
@@ -347,25 +349,50 @@ def geodesic_arc_points(
         start_point, end_point: Optional exact published endpoint coordinates to pin vertices.
         end_radius_m: Optional end radius for smooth linear blending when published start/end
             radii differ slightly (sub-meter rounding in CIFP).
+        full_circle_on_zero: When True, coincident start/end azimuths sweep a full 360° circle;
+            when False (default), coincident azimuths return a 0° sweep instead of silently
+            fabricating a 360° loop.
 
     Returns:
         (points_lat_lon, signed_sweep_deg) where positive sweep = CW ('R'), negative = CCW ('L').
     """
-    if radius_m <= 0.0:
-        raise ValueError(f"Arc radius must be positive, got {radius_m}")
+    if not (
+        math.isfinite(center_lat_deg)
+        and math.isfinite(center_lon_deg)
+        and math.isfinite(radius_m)
+        and math.isfinite(start_az_deg)
+        and math.isfinite(end_az_deg)
+    ) or radius_m <= 0.0:
+        raise ValueError(f"Arc parameters must be finite with positive radius, got radius_m={radius_m!r}")
     r0 = float(radius_m)
     r1 = float(end_radius_m) if end_radius_m is not None else r0
+    if not (math.isfinite(r1) and r1 > 0.0):
+        raise ValueError(f"Arc end_radius_m must be finite and positive, got {end_radius_m!r}")
     r_max = max(r0, r1, 1.0)
 
     td = turn_dir.strip().upper()
     if td in ("R", "CW"):
         sweep = (end_az_deg - start_az_deg) % 360.0
         if sweep == 0.0:
+            if not full_circle_on_zero:
+                p0 = (
+                    (start_point[0], wrap_angle_deg(start_point[1]))
+                    if start_point is not None
+                    else geodesic_direct_wgs84(center_lat_deg, center_lon_deg, start_az_deg, r0)[:2]
+                )
+                return [p0], 0.0
             sweep = 360.0
         signed_sweep = sweep
     elif td in ("L", "CCW"):
         sweep = (start_az_deg - end_az_deg) % 360.0
         if sweep == 0.0:
+            if not full_circle_on_zero:
+                p0 = (
+                    (start_point[0], wrap_angle_deg(start_point[1]))
+                    if start_point is not None
+                    else geodesic_direct_wgs84(center_lat_deg, center_lon_deg, start_az_deg, r0)[:2]
+                )
+                return [p0], 0.0
             sweep = 360.0
         signed_sweep = -sweep
     else:
@@ -433,10 +460,6 @@ def geodesic_ray_intersection(
     for _ in range(40):
         lat_a, lon_a, a_az = geodesic_direct_wgs84(lat1_deg, lon1_deg, az1_deg, s1)
         lat_b, lon_b, b_az = geodesic_direct_wgs84(lat2_deg, lon2_deg, az2_deg, s2)
-        de, dn, _ = geodetic_to_enu(lat_b, lon_b, 0.0, lat_a, lon_a, 0.0)
-        err = math.hypot(de, dn)
-        if err < 1e-4:
-            break
         # Tangent vectors at current points (meters/meter)
         ra = math.radians(a_az)
         rb = math.radians(b_az)
@@ -445,6 +468,10 @@ def geodesic_ray_intersection(
         j_det = t1e * (-t2n) - (-t2e) * t1n
         if abs(j_det) < 1e-6:
             return None
+        de, dn, _ = geodetic_to_enu(lat_b, lon_b, 0.0, lat_a, lon_a, 0.0)
+        err = math.hypot(de, dn)
+        if err < 1e-4:
+            break
         ds1 = (de * (-t2n) - (-t2e) * dn) / j_det
         ds2 = (t1e * dn - de * t1n) / j_det
         s1 += ds1
@@ -452,9 +479,11 @@ def geodesic_ray_intersection(
         if abs(s1) > 5e6 or abs(s2) > 5e6:
             return None  # Diverging: parallel, or the crossing is an ocean away
 
-    # Final verification on WGS84 ellipsoid
-    lat_a, lon_a, _ = geodesic_direct_wgs84(lat1_deg, lon1_deg, az1_deg, s1)
-    lat_b, lon_b, _ = geodesic_direct_wgs84(lat2_deg, lon2_deg, az2_deg, s2)
+    # Final verification on WGS84 ellipsoid (including collinearity/coincident singularity check)
+    lat_a, lon_a, a_az = geodesic_direct_wgs84(lat1_deg, lon1_deg, az1_deg, s1)
+    lat_b, lon_b, b_az = geodesic_direct_wgs84(lat2_deg, lon2_deg, az2_deg, s2)
+    if abs(math.sin(math.radians(b_az - a_az))) < 1e-6:
+        return None
     residual = geodesic_distance_m(lat_a, lon_a, lat_b, lon_b)
     if residual > 0.05:
         return None
@@ -593,23 +622,70 @@ def split_antimeridian_linestring(
             t = max(0.0, min(1.0, t))
             cross_lat = prev_lat + t * (lat - prev_lat)
             cross_z = (prev_z + t * (z - prev_z)) if (prev_z is not None and z is not None) else None
-            cur.append(_pt(edge_out, cross_lat, cross_z))
-            segments.append(cur)
-            cur = [_pt(edge_in, cross_lat, cross_z), _pt(lon, lat, z)]
+            p_out = _pt(edge_out, cross_lat, cross_z)
+            p_in = _pt(edge_in, cross_lat, cross_z)
+            p_end = _pt(lon, lat, z)
+            # Only append boundary point if distinct from current tip; skip degenerate <2-vertex parts
+            # (e.g. a leg starting directly on ±180.0° and moving into the western hemisphere).
+            if cur[-1] != p_out:
+                cur.append(p_out)
+            if len(cur) >= 2:
+                segments.append(cur)
+            cur = [p_in] if p_in == p_end else [p_in, p_end]
         else:
-            cur.append(_pt(lon, lat, z))
+            p_end = _pt(lon, lat, z)
+            if cur[-1] != p_end:
+                cur.append(p_end)
         prev_lat, prev_lon, prev_z = lat, lon, z
 
-    if cur:
+    if len(cur) >= 2:
         segments.append(cur)
+    elif not segments and cur:
+        # Preserve degenerate single-point/zero-length input as a 2-vertex line if nothing else emitted
+        segments.append([cur[0], cur[0]] if len(points_lat_lon) >= 2 else cur)
 
     if len(segments) == 1:
         return {"type": "LineString", "coordinates": segments[0]}
     return {"type": "MultiLineString", "coordinates": segments}
 
 
+def geojson_bbox(geom: dict) -> tuple[float, float, float, float] | None:
+    """Compute exact `(min_lat, max_lat, min_lon, max_lon)` directly from RFC 7946 GeoJSON geometry."""
+    gtype = geom.get("type")
+    coords = geom.get("coordinates")
+    if not coords:
+        return None
+    pts: list[Sequence[float]] = []
+    if gtype == "Point":
+        pts = [coords]
+    elif gtype == "LineString":
+        pts = list(coords)
+    elif gtype == "MultiLineString":
+        for seg in coords:
+            pts.extend(seg)
+    elif gtype == "Polygon":
+        for ring in coords:
+            pts.extend(ring)
+    elif gtype == "MultiPolygon":
+        for poly in coords:
+            for ring in poly:
+                pts.extend(ring)
+    if not pts:
+        return None
+    lons = [float(p[0]) for p in pts]
+    lats = [float(p[1]) for p in pts]
+    return min(lats), max(lats), min(lons), max(lons)
+
+
 def geometry_bbox(points_lat_lon: Sequence[tuple[float, float]]) -> tuple[float, float, float, float]:
-    """Compute `(min_lat, max_lat, min_lon, max_lon)` for a sequence of `(lat, lon)` points."""
+    """Compute `(min_lat, max_lat, min_lon, max_lon)` for a sequence of `(lat, lon)` points.
+
+    Handles points lying directly on the ±180° antimeridian cleanly so a leg on
+    `[-180°, -177°]` does not expand to a planetary `[-179.9°, +180°]` box.
+    """
     lats = [p[0] for p in points_lat_lon]
     lons = [wrap_angle_deg(p[1]) for p in points_lat_lon]
+    non_180 = [lo for lo in lons if abs(lo) != 180.0]
+    if non_180 and all(lo < 0.0 for lo in non_180):
+        lons = [-180.0 if lo == 180.0 else lo for lo in lons]
     return min(lats), max(lats), min(lons), max(lons)

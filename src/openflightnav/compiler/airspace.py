@@ -7,6 +7,7 @@ Polygon records (type 5) and dBase III attribute tables directly using `struct`.
 from __future__ import annotations
 
 import json
+import math
 import sqlite3
 import struct
 import zipfile
@@ -16,26 +17,52 @@ from openflightnav.types import DataQuality
 
 
 def _read_dbf_records(dbf_bytes: bytes) -> list[dict[str, str]]:
-    """Parse dBase III (.dbf) table bytes into a list of field dicts."""
+    """Parse dBase III (.dbf) table bytes into a list of field dicts with strict bounds checks."""
+    n = len(dbf_bytes)
+    if n < 32:
+        raise ValueError(f"Invalid DBF file: size {n} bytes is smaller than 32-byte header")
+
     num_records = struct.unpack_from("<I", dbf_bytes, 4)[0]
     header_len = struct.unpack_from("<H", dbf_bytes, 8)[0]
     record_len = struct.unpack_from("<H", dbf_bytes, 10)[0]
 
+    if header_len < 32 or header_len > n:
+        raise ValueError(f"Invalid DBF header_len={header_len} for file size {n}")
+    if record_len <= 0:
+        raise ValueError(f"Invalid DBF record_len={record_len} (must be > 0)")
+    if header_len + num_records * record_len > n:
+        raise ValueError(
+            f"Invalid DBF bounds: header_len({header_len}) + num_records({num_records}) * "
+            f"record_len({record_len}) exceeds file size ({n})"
+        )
+
     fields: list[tuple[str, str, int]] = []
     pos = 32
-    while pos < header_len and dbf_bytes[pos] != 0x0D:
+    total_field_len = 1  # 1-byte deletion marker at start of each record
+    while pos < header_len:
+        if dbf_bytes[pos] == 0x0D:
+            break
+        if pos + 32 > header_len:
+            raise ValueError(
+                f"Truncated DBF field descriptor at offset {pos} (header_len={header_len})"
+            )
         name = dbf_bytes[pos : pos + 11].split(b"\x00", 1)[0].decode("ascii", errors="ignore").strip()
         ftype = chr(dbf_bytes[pos + 11])
         flen = dbf_bytes[pos + 16]
+        total_field_len += flen
         fields.append((name, ftype, flen))
         pos += 32
+
+    if total_field_len > record_len:
+        raise ValueError(
+            f"Invalid DBF field layout: total field bytes ({total_field_len}) "
+            f"exceeds record_len ({record_len})"
+        )
 
     records: list[dict[str, str]] = []
     rec_start = header_len
     for i in range(num_records):
         base = rec_start + i * record_len
-        if base + record_len > len(dbf_bytes):
-            break
         if dbf_bytes[base] == 0x2A:  # deleted record flag
             continue
         row: dict[str, str] = {}
@@ -48,28 +75,62 @@ def _read_dbf_records(dbf_bytes: bytes) -> list[dict[str, str]]:
 
 
 def _iter_shp_polygons(shp_bytes: bytes) -> list[tuple[tuple[float, float, float, float], list[list[list[float]]]]]:
-    """Parse ESRI Shapefile (.shp) polygon records (type 5) -> (bbox, rings)."""
+    """Parse ESRI Shapefile (.shp) polygon records (type 5) -> (bbox, rings) with strict bounds checks."""
+    n = len(shp_bytes)
+    if n < 100:
+        raise ValueError(f"Invalid SHP file: size {n} bytes is smaller than 100-byte header")
+
     out: list[tuple[tuple[float, float, float, float], list[list[list[float]]]]] = []
     pos = 100  # 100-byte file header
-    n = len(shp_bytes)
-    while pos + 8 <= n:
+    while pos < n:
+        if pos + 8 > n:
+            raise ValueError(f"Truncated SHP record header at offset {pos} (file size {n})")
         _, content_words = struct.unpack_from(">II", shp_bytes, pos)
         pos += 8
-        rec_end = pos + content_words * 2
+        content_bytes = content_words * 2
+        if content_words < 2:
+            raise ValueError(f"Invalid SHP record content_words={content_words} (must be >= 2)")
+        rec_end = pos + content_bytes
         if rec_end > n:
-            break
+            raise ValueError(f"Truncated SHP record: rec_end={rec_end} exceeds file size {n}")
+
         shape_type = struct.unpack_from("<I", shp_bytes, pos)[0]
         if shape_type == 0:
             out.append(((0.0, 0.0, 0.0, 0.0), []))
         elif shape_type in (5, 15, 25):  # Polygon, PolygonZ, PolygonM
+            if content_bytes < 44:
+                raise ValueError(
+                    f"Truncated SHP polygon header: content_bytes={content_bytes} < 44"
+                )
             xmin, ymin, xmax, ymax = struct.unpack_from("<4d", shp_bytes, pos + 4)
+            if not all(math.isfinite(v) for v in (xmin, ymin, xmax, ymax)):
+                raise ValueError("Invalid SHP polygon bounding box contains non-finite value")
             num_parts, num_points = struct.unpack_from("<II", shp_bytes, pos + 36)
+            min_required = 44 + 4 * num_parts + 16 * num_points
+            if min_required > content_bytes:
+                raise ValueError(
+                    f"Invalid SHP polygon bounds: num_parts={num_parts}, num_points={num_points} "
+                    f"require {min_required} bytes, exceeds record content_bytes={content_bytes}"
+                )
             parts = list(struct.unpack_from(f"<{num_parts}I", shp_bytes, pos + 44))
+            for pi, p_idx in enumerate(parts):
+                if p_idx > num_points:
+                    raise ValueError(
+                        f"Invalid SHP part index parts[{pi}]={p_idx} exceeds num_points={num_points}"
+                    )
+                if pi == 0 and p_idx != 0:
+                    raise ValueError(f"Invalid SHP parts[0]={p_idx} (expected 0)")
+                if pi > 0 and p_idx < parts[pi - 1]:
+                    raise ValueError(
+                        f"Non-monotonic SHP parts array: parts[{pi}]={p_idx} < parts[{pi - 1}]={parts[pi - 1]}"
+                    )
             pts_off = pos + 44 + 4 * num_parts
             pts = [
                 struct.unpack_from("<2d", shp_bytes, pts_off + idx * 16)
                 for idx in range(num_points)
             ]
+            if any(not (math.isfinite(px) and math.isfinite(py)) for px, py in pts):
+                raise ValueError("Invalid SHP polygon point contains non-finite coordinate")
             rings: list[list[list[float]]] = []
             for pi in range(num_parts):
                 start = parts[pi]
